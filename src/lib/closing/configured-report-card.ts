@@ -17,6 +17,8 @@ export type ConfiguredCardRow = {
   emphasize?: boolean;
   emphasizeKind?: "total" | "rate";
   dividerBefore?: boolean;
+  vatExcluded?: boolean;
+  sourceVatExcluded?: boolean;
 };
 
 export type ConfiguredCardSection = {
@@ -43,6 +45,7 @@ type MetricRow = {
   numerator_metric_id?: string | null;
   denominator_metric_id?: string | null;
   unit?: string | null;
+  vat_excluded?: boolean | null;
 };
 
 type ReportRow = {
@@ -78,9 +81,9 @@ function categoryAliases(section: string): string[] {
     추적관리: ["가망객관리"],
     후기관리: ["후기관리"],
     newbestvat별도: ["newbest"],
+    // '결제 관리'는 기존 보고카드의 결제금액 집계 섹션과 동일합니다.
+    결제금액: ["결제관리"],
   };
-  // '결제금액'은 독립적인 지점 결제내역이므로 총판금액과 병합하지 않습니다.
-  if (key === "결제금액") return [key];
   return [key, ...(synonyms[key] ?? [])].map(keyOf);
 }
 
@@ -103,6 +106,56 @@ function metricAliases(label: string): string[] {
     네이버리뷰: ["네이버리뷰"],
   };
   return [key, ...(synonyms[key] ?? [])].map(keyOf);
+}
+
+// 실제 원본 집계값과 설정 항목의 연결은 변경 가능한 표시명이 아닌
+// Supabase 설정의 고유 코드로 고정합니다. 계산/날짜/VAT 처리는
+// 기존 get_closing_report_payload(date)의 검증된 결과를 그대로 사용합니다.
+// 새로 만든 다른 지표는 기존 daily_metric_values 조회 경로를 유지합니다.
+const REPORT_SOURCE_BINDINGS: Readonly<Record<string, {
+  categoryCode: string;
+  path: string;
+}>> = {
+  CUSTOM_METRIC_1CEE3022DAE24DC4889ED795E7CED4C3: {
+    categoryCode: "CUSTOM_CATEGORY_CA462381A5A6478BBCC802032479837D",
+    path: "newbest.sales",
+  },
+  CUSTOM_METRIC_05279A1176D04943844FB99B0D9E1171: {
+    categoryCode: "CUSTOM_CATEGORY_CA462381A5A6478BBCC802032479837D",
+    path: "newbest.revenue",
+  },
+  CASH_PAYMENT: {
+    categoryCode: "PAYMENT_MANAGEMENT",
+    path: "payment.cash",
+  },
+  CUSTOM_METRIC_3D45BC4B103A4683A799A6DA8C1E56DF: {
+    categoryCode: "PAYMENT_MANAGEMENT",
+    path: "payment.card_approval",
+  },
+  CUSTOM_METRIC_207ABA82455242E899CF8202D112661C: {
+    categoryCode: "PAYMENT_MANAGEMENT",
+    path: "payment.card_cancel",
+  },
+  CUSTOM_METRIC_EE8CE2A2AD384D91AA26297059EE1CDF: {
+    categoryCode: "PAYMENT_MANAGEMENT",
+    path: "payment.total",
+  },
+};
+
+function reportSourcePath(category: CategoryRow, metric: MetricRow): string | null {
+  const binding = REPORT_SOURCE_BINDINGS[metric.code ?? ""];
+  return binding && binding.categoryCode === category.code ? binding.path : null;
+}
+
+function matchesLegacySection(category: CategoryRow, section: ConfiguredCardSection): boolean {
+  // 코드로 연결된 집계 분류는 설정에서 이름을 바꿔도 같은 원본을 사용합니다.
+  if (category.code === "CUSTOM_CATEGORY_CA462381A5A6478BBCC802032479837D") {
+    return keyOf(section.section) === "newbestvat별도";
+  }
+  if (category.code === "PAYMENT_MANAGEMENT") {
+    return keyOf(section.section) === "결제금액";
+  }
+  return categoryAliases(section.section).includes(keyOf(category.name));
 }
 
 function sortByConfiguredOrder<T extends { display_order?: number | null; name: string }>(
@@ -182,7 +235,7 @@ export async function configureClosingCard<P extends PayloadShape>(
 
   for (const category of activeCategories) {
     const matchingLegacy = legacySections.find(
-      (section) => categoryAliases(section.section).includes(keyOf(category.name)) &&
+      (section) => matchesLegacySection(category, section) &&
         !usedLegacySections.has(section)
     );
     if (matchingLegacy) usedLegacySections.add(matchingLegacy);
@@ -193,11 +246,24 @@ export async function configureClosingCard<P extends PayloadShape>(
     const usedLegacyRows = new Set<ConfiguredCardRow>();
 
     for (const metric of categoryMetrics) {
-      const legacyRow = matchingLegacy?.rows.find(
-        (row) => !usedLegacyRows.has(row) && metricAliases(row.label).includes(keyOf(metric.name))
-      );
+      const sourcePath = reportSourcePath(category, metric);
+      const legacyRow = sourcePath
+        ? matchingLegacy?.rows.find((row) => !usedLegacyRows.has(row) && row.path === sourcePath)
+        : matchingLegacy?.rows.find(
+            (row) => !usedLegacyRows.has(row) && metricAliases(row.label).includes(keyOf(metric.name))
+          );
+      if (sourcePath && !legacyRow) {
+        throw new Error(`마감보고 원본 집계 경로를 찾을 수 없습니다: ${category.name} / ${metric.name}`);
+      }
       if (legacyRow) {
-        rows.push({ ...legacyRow, label: metric.name });
+        rows.push({
+          ...legacyRow,
+          label: metric.name,
+          // get_closing_report_payload already divides NewBEST by 1.1.
+          // Source metadata prevents a second VAT deduction.
+          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          sourceVatExcluded: legacyRow.path.startsWith("newbest."),
+        });
         usedLegacyRows.add(legacyRow);
       } else {
         customMetricIds.add(metric.id);
@@ -207,6 +273,8 @@ export async function configureClosingCard<P extends PayloadShape>(
           unit: metric.unit === "amount" ? "amount" : metric.unit === "percent" ? "percent" : "count",
           emphasize: metric.aggregation_type === "rate",
           emphasizeKind: metric.aggregation_type === "rate" ? "rate" : undefined,
+          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          sourceVatExcluded: false,
         });
       }
     }
@@ -223,7 +291,8 @@ export async function configureClosingCard<P extends PayloadShape>(
         if (!retainedCalculatedLabels.has(keyOf(row.label))) continue;
         const explicitlyConfigured = allMetrics.some((metric) =>
           metric.category_id === category.id &&
-          metricAliases(row.label).includes(keyOf(metric.name))
+          (metricAliases(row.label).includes(keyOf(metric.name)) ||
+            reportSourcePath(category, metric) === row.path)
         );
         if (!explicitlyConfigured) rows.push(row);
       }

@@ -128,6 +128,8 @@ type ReportRow = {
   emphasize?: boolean;
   emphasizeKind?: "total" | "rate";
   dividerBefore?: boolean;
+  vatExcluded?: boolean;
+  sourceVatExcluded?: boolean;
 };
 
 
@@ -429,6 +431,67 @@ function formatValue(
       maximumFractionDigits: 1,
     }
   );
+}
+
+
+// The legacy NewBEST RPC already returns VAT-excluded values (/1.1).
+// Other amount paths contain gross/raw values. Convert at render time only;
+// never mutate the shared payload used for totals or any other calculation.
+function reportAmount(value: number, row: ReportRow): number {
+  if (row.unit !== "amount") return value;
+  if (row.vatExcluded) return row.sourceVatExcluded ? value : value / 1.1;
+  return row.sourceVatExcluded ? value * 1.1 : value;
+}
+
+// Card-only display calculation. Keep the RPC payload and its source totals intact.
+// A rendered amount subtotal must use the very same VAT-adjusted components
+// as the rows above it, for both per-manager and overall daily/MTD columns.
+const AMOUNT_TOTAL_COMPONENTS: Readonly<Record<string, readonly [string, string, string]>> = {
+  "sales.total": ["sales.store", "sales.outside", "sales.cancel"],
+  "payment.total": ["payment.cash", "payment.card_approval", "payment.card_cancel"],
+};
+
+function amountTotalComponents(row: ReportRow, section: ReportSection): ReportRow[] | null {
+  const paths = AMOUNT_TOTAL_COMPONENTS[row.path];
+  if (!paths || row.unit !== "amount") return null;
+  const components = paths.map((path) =>
+    section.rows.find((candidate) => candidate.path === path && candidate.unit === "amount")
+  );
+  // Never silently change a historical subtotal if the configured inputs
+  // are incomplete or are hidden from this card.
+  return components.every((component) => component !== undefined)
+    ? components as ReportRow[]
+    : null;
+}
+
+function getDisplayPair(source: unknown, row: ReportRow, section: ReportSection): ValuePair {
+  const components = amountTotalComponents(row, section);
+  if (!components) {
+    const original = getPair(source, row.path);
+    return {
+      daily: reportAmount(original.daily, row),
+      mtd: reportAmount(original.mtd, row),
+    };
+  }
+  const [positiveA, positiveB, negative] = components.map((component) => {
+    const value = getPair(source, component.path);
+    return {
+      daily: reportAmount(value.daily, component),
+      mtd: reportAmount(value.mtd, component),
+    };
+  });
+  return {
+    daily: positiveA.daily + positiveB.daily - negative.daily,
+    mtd: positiveA.mtd + positiveB.mtd - negative.mtd,
+  };
+}
+
+function showVatCaption(row: ReportRow, section: ReportSection): boolean {
+  if (row.unit !== "amount") return false;
+  const components = amountTotalComponents(row, section);
+  return components
+    ? components.every((component) => component.vatExcluded === true)
+    : row.vatExcluded === true;
 }
 
 
@@ -995,23 +1058,28 @@ function drawReportCanvas(
           colors.border
         );
 
-        drawText(
-          row.label,
-          tableX +
-            sectionWidth,
-          currentY,
-          itemWidth,
-          rowHeight,
-          {
-            size: 13,
-            weight:
-              row.emphasize
-                ? 900
-                : 700,
-            align: "left",
-            padding: 13,
-          }
-        );
+        if (showVatCaption(row, section)) {
+          drawText(row.label, tableX + sectionWidth, currentY + 2, itemWidth, 17, {
+            size: 12, weight: row.emphasize ? 900 : 700, align: "left", padding: 13,
+          });
+          drawText("(VAT별도)", tableX + sectionWidth, currentY + 19, itemWidth, 13, {
+            size: 9, weight: 600, color: colors.muted, align: "left", padding: 13,
+          });
+        } else {
+          drawText(
+            row.label,
+            tableX + sectionWidth,
+            currentY,
+            itemWidth,
+            rowHeight,
+            {
+              size: 13,
+              weight: row.emphasize ? 900 : 700,
+              align: "left",
+              padding: 13,
+            }
+          );
+        }
 
         let valueX =
           tableX +
@@ -1023,9 +1091,10 @@ function drawReportCanvas(
           managers
         ) {
           const pair =
-            getPair(
+            getDisplayPair(
               manager,
-              row.path
+              row,
+              section
             );
 
           for (
@@ -1069,9 +1138,10 @@ function drawReportCanvas(
         }
 
         const totalPair =
-          getPair(
+          getDisplayPair(
             payload.totals,
-            row.path
+            row,
+            section
           );
 
         for (

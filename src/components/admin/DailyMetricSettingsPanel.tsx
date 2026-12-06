@@ -57,6 +57,7 @@ export type DailyMetricSettingsRow = {
   effectSign:
     | -1
     | 1;
+  vatExcluded: boolean;
   aggregationType:
     DailyMetricAggregationType;
   numeratorMetricId:
@@ -105,6 +106,7 @@ type NewMetricDraft = {
   effectSign:
     | -1
     | 1;
+  vatExcluded: boolean;
   aggregationType:
     DailyMetricAggregationType;
   numeratorMetricId:
@@ -221,6 +223,7 @@ function sameMetric(
       b.categoryId &&
     a.name === b.name &&
     a.unit === b.unit &&
+    a.vatExcluded === b.vatExcluded &&
     a.effectSign ===
       b.effectSign &&
     a.aggregationType ===
@@ -409,6 +412,7 @@ function normalizeMetric(
           fallback.name
       ),
     unit,
+    vatExcluded: unit === "amount" && (row.vat_excluded === true || (row.vat_excluded == null && fallback.vatExcluded === true)),
     effectSign:
       effect < 0
         ? -1
@@ -976,6 +980,7 @@ export default function DailyMetricSettingsPanel({
         [categoryId]: {
           name: "",
           unit: "count",
+          vatExcluded: false,
           effectSign: 1,
           aggregationType:
             "sum",
@@ -1129,6 +1134,7 @@ export default function DailyMetricSettingsPanel({
         ? {
             aggregationType,
             unit: "percent",
+            vatExcluded: false,
             effectSign: 1,
             numeratorMetricId:
               null,
@@ -1194,6 +1200,7 @@ export default function DailyMetricSettingsPanel({
         ? {
             aggregationType,
             unit: "percent",
+            vatExcluded: false,
             effectSign: 1,
             numeratorMetricId:
               null,
@@ -1743,6 +1750,7 @@ export default function DailyMetricSettingsPanel({
       (
         savedRow.unit !==
           row.unit ||
+        savedRow.vatExcluded !== row.vatExcluded ||
         savedRow.effectSign !==
           row.effectSign ||
         savedRow.aggregationType !==
@@ -1752,7 +1760,7 @@ export default function DailyMetricSettingsPanel({
     if (
       changesHistoricalMeaning &&
       !window.confirm(
-        "이미 실적이 연결된 항목입니다. 단위·집계방식·증감방향 변경은 과거 분석 결과에도 같은 기준으로 반영됩니다. 계속 수정하시겠습니까?"
+        "이미 실적이 연결된 항목입니다. 단위·VAT 제외·집계방식·증감방향 변경은 과거 마감보고 표시에도 같은 기준으로 반영됩니다. 계속 수정하시겠습니까?"
       )
     ) {
       return;
@@ -1768,8 +1776,9 @@ export default function DailyMetricSettingsPanel({
         error,
       } =
         await supabase.rpc(
-          "admin_update_metric_v2",
+          "admin_update_metric_with_vat_v1",
           {
+            p_vat_excluded: row.unit === "amount" && row.vatExcluded,
             p_metric_id:
               row.id,
             p_category_id:
@@ -2037,8 +2046,9 @@ export default function DailyMetricSettingsPanel({
         error,
       } =
         await supabase.rpc(
-          "admin_create_metric_v2",
+          "admin_create_metric_with_vat_v1",
           {
+            p_vat_excluded: draft.unit === "amount" && draft.vatExcluded,
             p_category_id:
               category.id,
             p_name: name,
@@ -2073,6 +2083,7 @@ export default function DailyMetricSettingsPanel({
             name,
             unit:
               draft.unit,
+            vatExcluded: draft.unit === "amount" && draft.vatExcluded,
             effectSign:
               draft.effectSign,
             aggregationType:
@@ -2247,8 +2258,9 @@ export default function DailyMetricSettingsPanel({
         error,
       } =
         await supabase.rpc(
-          "admin_create_metric_v2",
+          "admin_create_metric_with_vat_v1",
           {
+            p_vat_excluded: false,
             p_category_id:
               draft.categoryId,
             p_name: name,
@@ -2283,6 +2295,7 @@ export default function DailyMetricSettingsPanel({
             name,
             unit:
               "percent",
+            vatExcluded: false,
             effectSign: 1,
             aggregationType:
               "rate",
@@ -2893,7 +2906,7 @@ export default function DailyMetricSettingsPanel({
                     </div>
 
                     <div className="overflow-x-auto rounded-[12px] border border-[#E5E7EA]">
-                      <table className="w-full min-w-[1120px] table-fixed bg-white">
+                      <table className="w-full min-w-[1212px] table-fixed bg-white">
                         <thead className="bg-[#FAFAFB]">
                           <tr className="text-left text-[9px] font-black text-[#8B9098]">
                             <th className="w-[185px] px-2 py-2">
@@ -2905,6 +2918,7 @@ export default function DailyMetricSettingsPanel({
                             <th className="w-[100px] px-2 py-2">
                               단위
                             </th>
+                            <th className="w-[92px] px-2 py-2">VAT 제외</th>
                             <th className="w-[125px] px-2 py-2">
                               증감방향
                             </th>
@@ -3041,6 +3055,7 @@ export default function DailyMetricSettingsPanel({
                                                 "amount"
                                                   ? "amount"
                                                   : "count",
+                                              vatExcluded: event.target.value === "amount" ? metric.vatExcluded : false,
                                             }
                                           )
                                         }
@@ -3066,6 +3081,19 @@ export default function DailyMetricSettingsPanel({
                                             </option>
                                           </>
                                         )}
+                                      </select>
+                                    </td>
+
+                                    <td className="px-2 py-2">
+                                      <select
+                                        aria-label={`${metric.name} VAT 제외 여부`}
+                                        value={metric.unit === "amount" && metric.vatExcluded ? "Y" : "N"}
+                                        onChange={(event) => updateMetric(metric.id, { vatExcluded: event.target.value === "Y" })}
+                                        disabled={saving || metric.unit !== "amount"}
+                                        className="h-9 w-full rounded-[9px] border border-[#DDE0E5] bg-white px-2 text-[11px] font-bold text-[#2D3035] outline-none disabled:bg-[#F5F6F7]"
+                                      >
+                                        <option value="N">N</option>
+                                        <option value="Y">Y</option>
                                       </select>
                                     </td>
 
@@ -3311,7 +3339,7 @@ export default function DailyMetricSettingsPanel({
                                     "rate" && (
                                     <tr className="border-t border-[#F0E4E7] bg-[#FFF9FB]">
                                       <td
-                                        colSpan={8}
+                                        colSpan={9}
                                         className="px-4 py-3"
                                       >
                                         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)_minmax(220px,1fr)] lg:items-end">
@@ -3500,6 +3528,7 @@ export default function DailyMetricSettingsPanel({
                                             "amount"
                                               ? "amount"
                                               : "count",
+                                          vatExcluded: event.target.value === "amount" ? newMetric.vatExcluded : false,
                                         }
                                       )
                                     }
@@ -3524,6 +3553,19 @@ export default function DailyMetricSettingsPanel({
                                         </option>
                                       </>
                                     )}
+                                  </select>
+                                </td>
+
+                                <td className="px-2 py-3">
+                                  <select
+                                    aria-label="신규 항목 VAT 제외 여부"
+                                    value={newMetric.unit === "amount" && newMetric.vatExcluded ? "Y" : "N"}
+                                    onChange={(event) => updateNewMetricDraft(category.id, { vatExcluded: event.target.value === "Y" })}
+                                    disabled={newMetric.unit !== "amount"}
+                                    className="h-9 w-full rounded-[9px] border border-[#D7B9C2] bg-white px-2 text-[11px] font-bold text-[#2D3035] outline-none disabled:bg-[#F5F6F7]"
+                                  >
+                                    <option value="N">N</option>
+                                    <option value="Y">Y</option>
                                   </select>
                                 </td>
 
@@ -3680,7 +3722,7 @@ export default function DailyMetricSettingsPanel({
                                 "rate" && (
                                 <tr className="border-t border-[#F0E4E7] bg-[#FFF9FB]">
                                   <td
-                                    colSpan={8}
+                                    colSpan={9}
                                     className="px-4 py-3"
                                   >
                                     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)_minmax(220px,1fr)] lg:items-end">
