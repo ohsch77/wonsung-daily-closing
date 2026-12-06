@@ -232,33 +232,8 @@ export async function configureClosingCard<P extends PayloadShape>(
     if (rows.length) sections.push({ section: category.name, rows });
   }
 
-  // 설정 대상 분류가 사용중지됐을 때 기존 고정 목록에서 재등장하지 않도록
-  // 설정과 별개로 카드가 관리해온 두 독립 섹션만 예외적으로 보존합니다.
-  // 카테고리 RLS가 사용중지 행을 반환하지 않더라도 이전 실적분류가 복원되지 않습니다.
-  const independentLegacyKeys = new Set(["결제금액", "newbestvat별도"]);
-  legacySections.forEach((section, index) => {
-    if (usedLegacySections.has(section)) return;
-    if (!independentLegacyKeys.has(keyOf(section.section))) return;
-    const relatedCategory = allCategories.find(
-      (category) => categoryAliases(section.section).includes(keyOf(category.name))
-    );
-    if (relatedCategory) return;
-    // 독립 섹션은 기존 카드의 근접한 위치를 유지하되,
-    // 설정에 지정된 분류끼리의 상대 순서를 바꾸지 않습니다.
-    const nextExistingSection = legacySections.slice(index + 1).find(
-      (candidate) => usedLegacySections.has(candidate) &&
-        sections.some((configured) =>
-          categoryAliases(candidate.section).includes(keyOf(configured.section))
-        )
-    );
-    const insertIndex = nextExistingSection
-      ? sections.findIndex((configured) =>
-          categoryAliases(nextExistingSection.section).includes(keyOf(configured.section))
-        )
-      : -1;
-    if (insertIndex >= 0) sections.splice(insertIndex, 0, section);
-    else sections.push(section);
-  });
+  // 보고카드의 표시 분류는 설정에서 사용중인 분류만 사용합니다.
+  // 기존 고정 분류는 설정에 등록된 경우에만 위 순서에서 연결됩니다.
 
   if (!customMetricIds.size) {
     return { payload, sections };
