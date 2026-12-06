@@ -28,6 +28,8 @@ import {
 } from "next/navigation";
 
 import dynamic from "next/dynamic";
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
 
 const SystemPerformanceInputModal = dynamic(() =>
   import("@/components/system-performance/SystemPerformanceInputModal")
@@ -36,6 +38,8 @@ const SystemPerformanceInputModal = dynamic(() =>
 import type {
   SystemPerformanceInputTarget,
 } from "@/components/system-performance/SystemPerformanceInputModal";
+
+import { publishClosingDate } from "@/lib/closing/shared-date";
 
 import {
   createClient,
@@ -388,50 +392,6 @@ function formatCreatedAt(
 }
 
 
-function getKstTodayString() {
-  const parts =
-    new Intl.DateTimeFormat(
-      "en-CA",
-      {
-        timeZone: "Asia/Seoul",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }
-    ).formatToParts(
-      new Date()
-    );
-
-  const year =
-    parts.find(
-      (part) =>
-        part.type === "year"
-    )?.value;
-
-  const month =
-    parts.find(
-      (part) =>
-        part.type === "month"
-    )?.value;
-
-  const day =
-    parts.find(
-      (part) =>
-        part.type === "day"
-    )?.value;
-
-  if (
-    !year ||
-    !month ||
-    !day
-  ) {
-    return "";
-  }
-
-  return `${year}-${month}-${day}`;
-}
-
-
 function getSlotKey(
   datasetType:
     SystemPerformanceDatasetType,
@@ -741,6 +701,10 @@ export default function SystemPerformanceOverview({
     );
 
 
+  useEffect(() => { publishClosingDate(reportDate); }, [reportDate]);
+
+  const menuEdit = useClosingMenuEdit(reportDate);
+
   const dateInputRef =
     useRef<HTMLInputElement | null>(
       null
@@ -907,9 +871,8 @@ export default function SystemPerformanceOverview({
 
 
   const isClosingLocked =
-    closingStatusLoaded &&
-    closingStatus ===
-      "closed";
+    !closingStatusLoaded || !menuEdit.loaded ||
+    closingStatus === "closed" || !menuEdit.allowWrite;
 
 
   const handleDateChange =
@@ -922,22 +885,11 @@ export default function SystemPerformanceOverview({
         return;
       }
 
+      publishClosingDate(value);
       router.push(
         `/system-performance?date=${encodeURIComponent(value)}`
       );
     };
-
-
-  const goToday = () => {
-    const today =
-      getKstTodayString();
-
-    if (today) {
-      handleDateChange(
-        today
-      );
-    }
-  };
 
 
   const slots = [
@@ -1309,6 +1261,8 @@ export default function SystemPerformanceOverview({
   return (
     <>
       <div className="space-y-5">
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} requiresMenuEdit={menuEdit.requiresMenuEdit} isClosed={menuEdit.isClosed} enabled={menuEdit.enabled}
+        error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 sm:p-6">
 
@@ -1349,13 +1303,6 @@ export default function SystemPerformanceOverview({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={goToday}
-                className="h-[46px] rounded-[14px] border border-[#DDE0E5] bg-white px-4 text-[13px] font-bold text-[#555A63] transition hover:bg-[#F6F7F8]"
-              >
-                오늘
-              </button>
             </div>
 
           </div>

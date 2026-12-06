@@ -1,5 +1,8 @@
 "use client";
 
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
+
 import {
   useCallback,
   useEffect,
@@ -350,6 +353,8 @@ export default function CashLedgerWorkspace({
     initialDate ?? today
   );
 
+  const menuEdit = useClosingMenuEdit(selectedDate);
+
   const [
     dailyId,
     setDailyId,
@@ -513,9 +518,8 @@ export default function CashLedgerWorkspace({
   ] = useState("");
 
 
-  const locked =
-    dailyStatus ===
-    "confirmed";
+  const cashConfirmed = dailyStatus === "confirmed";
+  const locked = cashConfirmed || !menuEdit.allowWrite;
 
 
   const loadDay =
@@ -1262,7 +1266,8 @@ export default function CashLedgerWorkspace({
     remainingDifference === 0 &&
     expectedCashBalance >= 0 &&
     !dirty &&
-    dailyStatus !== "confirmed";
+    dailyStatus !== "confirmed" &&
+    menuEdit.allowWrite;
 
   const confirmGuide =
     !dailyId
@@ -1851,7 +1856,8 @@ export default function CashLedgerWorkspace({
         actionBusy ||
         saving ||
         loading ||
-        !confirmReady
+        !confirmReady ||
+        !menuEdit.allowWrite
       ) {
         if (!confirmReady) {
           setErrorMessage(
@@ -1949,7 +1955,8 @@ export default function CashLedgerWorkspace({
   const openEditModeModal =
     () => {
       if (
-        !locked ||
+        !cashConfirmed ||
+        !menuEdit.allowWrite ||
         actionBusy ||
         saving
       ) {
@@ -1964,6 +1971,7 @@ export default function CashLedgerWorkspace({
 
   const handleStartEditMode =
     async () => {
+      if (!cashConfirmed || !menuEdit.allowWrite) return;
       const reason =
         editReasonDraft.trim();
 
@@ -2042,6 +2050,23 @@ export default function CashLedgerWorkspace({
 
   return (
     <div className="space-y-5">
+      <MenuEditBar
+        reportDate={selectedDate}
+        isReopened={menuEdit.isReopened}
+        requiresMenuEdit={menuEdit.requiresMenuEdit}
+        isClosed={menuEdit.isClosed}
+        enabled={menuEdit.enabled}
+        error={menuEdit.error}
+        onStart={menuEdit.startEditing}
+        onEnd={menuEdit.endEditing}
+        onBeforeEnd={() => {
+          if (dirty || saving || actionBusy) {
+            window.alert("변경된 판매시재를 저장한 뒤 수정 종료해주세요.");
+            return false;
+          }
+          return true;
+        }}
+      />
       {/* Header */}
       <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
@@ -2126,7 +2151,7 @@ export default function CashLedgerWorkspace({
         </section>
       )}
 
-      {locked && (
+      {cashConfirmed && (
         <section className="rounded-[18px] border border-[#D6E9DC] bg-[#F5FBF7] px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -2156,7 +2181,8 @@ export default function CashLedgerWorkspace({
               onClick={openEditModeModal}
               disabled={
                 actionBusy ||
-                saving
+                saving ||
+                !menuEdit.allowWrite
               }
               className="inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[#D3DED6] bg-white px-4 text-[11px] font-black text-[#3E6950] transition hover:bg-[#EFF8F2] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -3344,13 +3370,14 @@ export default function CashLedgerWorkspace({
                   </>
                 )}
 
-                {locked && (
+                {cashConfirmed && (
                   <button
                     type="button"
                     onClick={openEditModeModal}
                     disabled={
                       actionBusy ||
-                      saving
+                      saving ||
+                      !menuEdit.allowWrite
                     }
                     className="inline-flex h-[46px] min-w-[140px] items-center justify-center gap-2 rounded-[12px] border border-[#D3DED6] bg-[#F5FBF7] px-6 text-[13px] font-black text-[#287348] transition hover:bg-[#EDF8F1] disabled:cursor-not-allowed disabled:opacity-40"
                   >

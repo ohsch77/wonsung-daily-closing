@@ -18,6 +18,8 @@ import {
 
 import LogoutButton from "@/components/auth/LogoutButton";
 
+import { useSharedClosingDate, dateAwareHref } from "@/lib/closing/shared-date";
+
 import {
   isNavigationItemActive,
   navigationItems,
@@ -43,6 +45,7 @@ export default function MobileNav({
 }: Props) {
   const pathname =
     usePathname();
+  const sharedDate = useSharedClosingDate();
 
   const [
     moreOpen,
@@ -166,7 +169,7 @@ export default function MobileNav({
                 return (
                   <Link
                     key={item.href}
-                    href={item.href}
+                    href={dateAwareHref(item.href, sharedDate)}
                     onClick={() =>
                       setMoreOpen(false)
                     }
@@ -218,7 +221,7 @@ export default function MobileNav({
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={dateAwareHref(item.href, sharedDate)}
                 className={[
                   "flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-[12px] text-[10px] font-semibold transition",
                   active

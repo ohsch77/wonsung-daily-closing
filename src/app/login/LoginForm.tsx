@@ -2,6 +2,8 @@
 
 import {
   FormEvent,
+  KeyboardEvent,
+  useRef,
   useState,
 } from "react";
 
@@ -17,6 +19,7 @@ export default function LoginForm() {
 
   const [employeeNo, setEmployeeNo] =
     useState("");
+  const employeeNoRef = useRef<HTMLInputElement>(null);
 
   const [pin, setPin] =
     useState("");
@@ -35,11 +38,43 @@ export default function LoginForm() {
   ) => {
     const value = event.target.value
       .toUpperCase()
-      .replace(/\s/g, "");
+      .replace(/[^A-Z0-9]/g, "");
 
     setEmployeeNo(value);
   };
 
+
+  // 물리 QWERTY 키 위치로 처리해 한글 입력 모드에서도 사번을 입력할 수 있게 합니다.
+  // 모바일/가상 키보드와 붙여넣기는 기존 onChange 필터가 처리합니다.
+  const handleEmployeeNoKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const code = event.nativeEvent.code;
+    const letter = /^Key([A-Z])$/.exec(code);
+    const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+    if (!letter && !digit) return;
+    // NumLock 비활성 숫자패드는 방향키·Home 등 기존 키 동작을 유지합니다.
+    if (digit && code.startsWith("Numpad") && !/^\d$/.test(event.key)) return;
+
+    // Shift 조합의 특수문자(! 등)는 숫자로 취급하지 않습니다.
+    if (digit && event.shiftKey && code.startsWith("Digit")) {
+      event.preventDefault();
+      return;
+    }
+
+    event.preventDefault();
+    const input = event.currentTarget;
+    const character = letter?.[1] ?? digit?.[1] ?? "";
+    const start = input.selectionStart ?? employeeNo.length;
+    const end = input.selectionEnd ?? start;
+    const next = employeeNo.slice(0, start) + character + employeeNo.slice(end);
+    const cursor = start + character.length;
+    setEmployeeNo(next);
+    window.requestAnimationFrame(() => {
+      if (employeeNoRef.current === input && document.activeElement === input) {
+        input.setSelectionRange(cursor, cursor);
+      }
+    });
+  };
 
   const handlePinChange = (
     event: React.ChangeEvent<HTMLInputElement>
@@ -256,14 +291,14 @@ export default function LoginForm() {
 
         <input
           id="employeeNo"
+          ref={employeeNoRef}
           name="employeeNo"
           type="text"
           autoComplete="username"
           autoCapitalize="characters"
           value={employeeNo}
-          onChange={
-            handleEmployeeNoChange
-          }
+          onChange={handleEmployeeNoChange}
+          onKeyDown={handleEmployeeNoKeyDown}
           placeholder="A40093"
           disabled={isLoading}
           className="h-[54px] w-full rounded-[14px] border border-[#DDE0E5] bg-white px-4 text-[16px] font-semibold uppercase tracking-[0.02em] text-[#1C1E22] transition placeholder:font-normal placeholder:normal-case placeholder:text-[#B0B4BC] focus:border-[#6D7178] focus:outline-none focus:ring-4 focus:ring-black/[0.035] disabled:bg-[#F5F6F7]"

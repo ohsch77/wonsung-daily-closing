@@ -1,3 +1,4 @@
+import { isClosingDate } from "@/lib/closing/date-validation";
 import { getRequestClaims, getRequestManager } from "@/lib/supabase/request-cache";
 import {
   redirect,
@@ -71,7 +72,10 @@ function getKstToday() {
 }
 
 
-export default async function DailyPerformancePage() {
+export default async function DailyPerformancePage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const { date } = await searchParams;
+  const today = getKstToday();
+  const initialDate = isClosingDate(date) && date <= today ? date : today;
   const supabase =
     await createClient();
 
@@ -244,9 +248,8 @@ export default async function DailyPerformancePage() {
       currentUserId={
         userId
       }
-      today={
-        getKstToday()
-      }
+      today={today}
+      initialDate={initialDate}
     />
   );
 }

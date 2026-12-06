@@ -688,7 +688,7 @@ export default function DailyAttendanceSelector({
                 className="text-[#A50034]"
               />
               <h3 className="text-[16px] font-black tracking-[-0.025em] text-[#25282D]">
-                오늘 출근 매니저
+                {Number(reportDate.slice(5, 7))}월 {Number(reportDate.slice(8, 10))}일 출근 매니저
               </h3>
             </div>
 

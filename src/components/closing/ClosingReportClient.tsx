@@ -25,6 +25,7 @@ import {
 import ClosingReadinessPanel from "@/components/closing/ClosingReadinessPanel";
 import ClosingReportCard from "@/components/closing/ClosingReportCard";
 import { createClient } from "@/lib/supabase/client";
+import { publishClosingDate, dateAwareHref } from "@/lib/closing/shared-date";
 
 
 type ClosingState = {
@@ -129,7 +130,7 @@ function getStatusInfo(
 }
 
 
-export default function ClosingReportClient() {
+export default function ClosingReportClient({ initialDate }: { initialDate?: string }) {
   const router = useRouter();
 
   const supabase = useMemo(
@@ -143,7 +144,7 @@ export default function ClosingReportClient() {
   );
 
   const [reportDate, setReportDate] =
-    useState(today);
+    useState(initialDate && initialDate <= today ? initialDate : today);
   const [closingState, setClosingState] =
     useState<ClosingState | null>(null);
   const [closingCanClose, setClosingCanClose] =
@@ -199,6 +200,7 @@ export default function ClosingReportClient() {
 
 
   useEffect(() => {
+    publishClosingDate(reportDate);
     const loadTimer = window.setTimeout(() => {
       void loadClosingState();
     }, 0);
@@ -206,7 +208,7 @@ export default function ClosingReportClient() {
     return () => {
       window.clearTimeout(loadTimer);
     };
-  }, [loadClosingState]);
+  }, [loadClosingState, reportDate]);
 
 
   const changeReportDate =
@@ -222,6 +224,7 @@ export default function ClosingReportClient() {
         setMessage(null);
         setErrorMessage(null);
         setReportDate(value);
+        publishClosingDate(value);
       },
       []
     );
@@ -293,7 +296,7 @@ export default function ClosingReportClient() {
           setMessage(
             isEditing
               ? "수정 내용을 반영해 마감을 다시 확정했습니다."
-              : "오늘 마감을 확정했습니다."
+              : "마감을 확정했습니다."
           );
           reloadAll();
         }
@@ -400,8 +403,7 @@ export default function ClosingReportClient() {
     !busy &&
     !isClosed &&
     !isFutureDate &&
-    closingCanClose &&
-    (!isPastDate || isEditing);
+    closingCanClose;
 
   const statusInfo =
     getStatusInfo(closingState);
@@ -448,7 +450,12 @@ export default function ClosingReportClient() {
                   onClick={() => changeReportDate(today)}
                   className="h-[42px] rounded-[13px] border border-[#DDE0E4] bg-white px-4 text-[11px] font-black text-[#666B73] transition hover:border-[#C6CBD1] hover:bg-[#FAFAFB]"
                 >
-                  오늘
+                  <span className="flex flex-col items-center justify-center leading-[1.15]">
+                    <span>오늘</span>
+                    <span className="mt-0.5 text-[9px] font-semibold text-[#92969D]">
+                      이동
+                    </span>
+                  </span>
                 </button>
               )}
             </div>
@@ -576,7 +583,7 @@ export default function ClosingReportClient() {
 
       <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Link
-          href="/daily-performance"
+          href={dateAwareHref("/daily-performance", reportDate)}
           className="group rounded-[18px] border border-[#E5E7EA] bg-white p-4 transition hover:border-[#D7DADF] hover:shadow-sm"
         >
           <div className="flex items-center gap-2 text-[#A50034]">
@@ -589,7 +596,7 @@ export default function ClosingReportClient() {
         </Link>
 
         <Link
-          href="/system-performance"
+          href={dateAwareHref("/system-performance", reportDate)}
           className="group rounded-[18px] border border-[#E5E7EA] bg-white p-4 transition hover:border-[#D7DADF] hover:shadow-sm"
         >
           <div className="flex items-center gap-2 text-[#A50034]">
@@ -602,7 +609,7 @@ export default function ClosingReportClient() {
         </Link>
 
         <Link
-          href="/card-management"
+          href={dateAwareHref("/card-management", reportDate)}
           className="group rounded-[18px] border border-[#E5E7EA] bg-white p-4 transition hover:border-[#D7DADF] hover:shadow-sm"
         >
           <div className="flex items-center gap-2 text-[#A50034]">
@@ -615,7 +622,7 @@ export default function ClosingReportClient() {
         </Link>
 
         <Link
-          href="/cash-ledger"
+          href={dateAwareHref("/cash-ledger", reportDate)}
           className="group rounded-[18px] border border-[#E5E7EA] bg-white p-4 transition hover:border-[#D7DADF] hover:shadow-sm"
         >
           <div className="flex items-center gap-2 text-[#A50034]">
@@ -645,7 +652,7 @@ export default function ClosingReportClient() {
 
             {isPastDate && !isEditing && !isClosed && (
               <div className="mt-3 rounded-[13px] border border-[#F1DFC0] bg-[#FFF9EF] px-3.5 py-3 text-[11px] font-bold leading-5 text-[#87621E]">
-                과거 날짜는 신규 마감을 만들 수 없습니다. 기존 마감이 있는 날짜는 [수정]으로 연 경우에만 다시 마감할 수 있습니다.
+                과거 날짜도 필수 자료와 판매시재가 모두 확정되면 최초 마감을 진행할 수 있습니다. 이미 마감한 날짜는 [수정]으로 열어 필요한 메뉴만 수정한 뒤 재마감합니다.
               </div>
             )}
 

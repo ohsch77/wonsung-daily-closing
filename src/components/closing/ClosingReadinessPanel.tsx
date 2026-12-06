@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useRef,
   useCallback,
   useEffect,
   useMemo,
@@ -14,6 +15,7 @@ import {
   LoaderCircle,
   UsersRound,
   WalletCards,
+  X,
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
@@ -43,6 +45,15 @@ export type ClosingReadiness = {
     draft_count: number;
     missing: string[];
   };
+};
+
+
+type ManagerAttendanceRow = {
+  manager_id: string;
+  manager_name: string;
+  is_present: boolean;
+  status_code: string;
+  status_label: string;
 };
 
 
@@ -96,16 +107,19 @@ function StatusCard({
   caption,
   ready,
   Icon,
+  details,
 }: {
   title: string;
   caption: string;
   ready: boolean;
   Icon: typeof UsersRound;
+  details?: React.ReactNode;
 }) {
   return (
     <div
       className={[
         "rounded-[16px] border p-4",
+        details ? "relative" : "",
         ready
           ? "border-[#D6E9DC] bg-[#F5FBF7]"
           : "border-[#F0D9C2] bg-[#FFF9EF]",
@@ -135,6 +149,8 @@ function StatusCard({
           />
         </div>
       </div>
+
+      {details}
 
       <div
         className={[
@@ -362,6 +378,11 @@ export default function ClosingReadinessPanel({
       []
     );
 
+  const [managerRows, setManagerRows] = useState<ManagerAttendanceRow[]>([]);
+  const [showAllManagers, setShowAllManagers] = useState(false);
+  const [modalOffset, setModalOffset] = useState({ x: 0, y: 0 });
+  const dragStart = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+
   const [
     data,
     setData,
@@ -398,6 +419,7 @@ export default function ClosingReadinessPanel({
             readinessResult,
             attendanceResult,
             cashResult,
+            managerStatusResult,
           ] =
             await Promise.all([
               supabase.rpc(
@@ -426,6 +448,7 @@ export default function ClosingReadinessPanel({
                   reportDate
                 )
                 .maybeSingle(),
+              supabase.rpc("get_daily_manager_attendance_status", { p_report_date: reportDate }),
             ]);
 
           if (
@@ -445,6 +468,8 @@ export default function ClosingReadinessPanel({
           ) {
             throw cashResult.error;
           }
+
+          setManagerRows(managerStatusResult.error ? [] : (managerStatusResult.data ?? []) as ManagerAttendanceRow[]);
 
           const base =
             readinessResult.data as
@@ -523,6 +548,7 @@ export default function ClosingReadinessPanel({
           setData(
             null
           );
+          setManagerRows([]);
 
           setErrorMessage(
             getErrorMessage(
@@ -561,6 +587,15 @@ export default function ClosingReadinessPanel({
     refreshKey,
   ]);
 
+
+  useEffect(() => {
+    const reloadWhenDailyStatusChanges = (event: Event) => {
+      const changedDate = (event as CustomEvent<{ reportDate?: string }>).detail?.reportDate;
+      if (!changedDate || changedDate === reportDate) void loadData();
+    };
+    window.addEventListener("daily-performance-status-changed", reloadWhenDailyStatusChanges);
+    return () => window.removeEventListener("daily-performance-status-changed", reloadWhenDailyStatusChanges);
+  }, [loadData, reportDate]);
 
   useEffect(() => {
     if (
@@ -620,6 +655,28 @@ export default function ClosingReadinessPanel({
 
   const attendance =
     data.attendance;
+  const managerStatusText = (code: string, label: string) => {
+    if (code === "input_complete") return "입력완료";
+    if (code === "no_performance") return "무실적 확인";
+    if (code === "incomplete") return "미완료";
+    if (code === "attendance_mismatch") return "출근 확인 필요";
+    if (code === "offday_performance") return "휴무실적";
+    return label || "휴무";
+  };
+  const managerStatusColor = (code: string) =>
+    code === "input_complete" || code === "no_performance"
+      ? "text-[#287348]"
+      : code === "incomplete" || code === "attendance_mismatch"
+        ? "text-[#A50034]"
+        : "text-[#777C85]";
+  const memberBadge = (row: ManagerAttendanceRow) => (
+    <div key={row.manager_id} className="flex items-center justify-between gap-2 text-[11px] leading-5">
+      <span className="truncate font-bold text-[#4E535B]">{row.manager_name}</span>
+      <span className={`shrink-0 font-bold ${managerStatusColor(row.status_code)}`}>
+        {managerStatusText(row.status_code, row.status_label)}
+      </span>
+    </div>
+  );
 
   const closingRequired =
     attendance.closing_required ===
@@ -742,9 +799,16 @@ export default function ClosingReadinessPanel({
             data.daily.ready
           }
           Icon={UsersRound}
-          caption={
-            dailyCaption
-          }
+          caption={dailyCaption}
+          details={managerRows.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => { setModalOffset({x:0,y:0}); setShowAllManagers(true); }}
+              className="absolute bottom-4 right-4 text-[11px] font-black text-[#A50034] underline underline-offset-2"
+            >
+              출근 매니저 상태 보기
+            </button>
+          ) : undefined}
         />
 
         <StatusCard
@@ -777,6 +841,44 @@ export default function ClosingReadinessPanel({
         />
       </div>
 
+      {showAllManagers && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4" role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setShowAllManagers(false); }}>
+          <section role="dialog" aria-modal="true" aria-label="출근 매니저별 일실적 상태"
+            className="w-full max-w-[480px] overflow-hidden rounded-[18px] bg-white shadow-2xl"
+            style={{ transform: `translate(${modalOffset.x}px, ${modalOffset.y}px)` }}>
+            <div className="flex cursor-move select-none items-center justify-between border-b border-[#ECEEF1] px-5 py-4"
+              onPointerDown={(event) => {
+                if ((event.target as HTMLElement).closest("button")) return;
+                dragStart.current = {x:event.clientX, y:event.clientY, startX:modalOffset.x, startY:modalOffset.y};
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!dragStart.current) return;
+                setModalOffset({x:dragStart.current.startX+event.clientX-dragStart.current.x,y:dragStart.current.startY+event.clientY-dragStart.current.y});
+              }}
+              onPointerUp={() => {dragStart.current=null;}}
+              onPointerCancel={() => {dragStart.current=null;}}>
+              <div><p className="text-[15px] font-black text-[#25282D]">{reportDate} 출근 매니저별 일실적 현황</p>
+                <p className="mt-1 text-[11px] text-[#8A8F97]">제목줄을 잡아 이동할 수 있습니다.</p></div>
+              <button type="button" onClick={() => setShowAllManagers(false)} aria-label="닫기"
+                className="rounded-full bg-[#F2F3F5] p-2 text-[#666B73]"><X size={17}/></button>
+            </div>
+            <div className="max-h-[60vh] space-y-2 overflow-y-auto p-5">
+              {managerRows.filter((row) => row.is_present).map((row) => (
+                <div key={row.manager_id} className="rounded-[10px] border border-[#ECEEF1] px-3 py-2">
+                  {memberBadge(row)}
+                  <p className="text-[10px] text-[#8A8F97]">출근</p>
+                </div>
+              ))}
+              {!managerRows.some((row) => row.is_present) && (
+                <p className="py-5 text-center text-[12px] text-[#8A8F97]">선택 날짜에 출근 체크된 매니저가 없습니다.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
       {!data.can_close && (
         <div className="mt-4 rounded-[14px] border border-[#F1DFC0] bg-[#FFF9EF] px-4 py-3">
           <p className="text-[11px] font-black text-[#87621E]">
@@ -795,7 +897,7 @@ export default function ClosingReadinessPanel({
               attendance.attendance_count ===
                 0 && (
                 <p>
-                  · 일실적: 출근 매니저가 선택되지 않았습니다. 일실적 상단에서 오늘 출근 매니저를 먼저 선택해주세요.
+                  · 일실적: 출근 매니저가 선택되지 않았습니다. 일실적 상단에서 선택한 날짜의 출근 매니저를 먼저 선택해주세요.
                 </p>
               )}
 

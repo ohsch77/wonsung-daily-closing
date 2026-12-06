@@ -32,6 +32,10 @@ const CardImportModal = dynamic(() =>
   import("@/components/card/CardImportModal")
 );
 
+import { publishClosingDate } from "@/lib/closing/shared-date";
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
+
 import {
   createClient,
 } from "@/lib/supabase/client";
@@ -393,50 +397,6 @@ function formatDateLabel(
 }
 
 
-function getKstTodayString() {
-  const parts =
-    new Intl.DateTimeFormat(
-      "en-CA",
-      {
-        timeZone: "Asia/Seoul",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }
-    ).formatToParts(
-      new Date()
-    );
-
-  const year =
-    parts.find(
-      (part) =>
-        part.type === "year"
-    )?.value;
-
-  const month =
-    parts.find(
-      (part) =>
-        part.type === "month"
-    )?.value;
-
-  const day =
-    parts.find(
-      (part) =>
-        part.type === "day"
-    )?.value;
-
-  if (
-    !year ||
-    !month ||
-    !day
-  ) {
-    return "";
-  }
-
-  return `${year}-${month}-${day}`;
-}
-
-
 function SummaryCard({
   title,
   amount,
@@ -505,6 +465,10 @@ export default function CardPerformanceOverview({
       () => createClient(),
       []
     );
+
+  useEffect(() => { publishClosingDate(reportDate); }, [reportDate]);
+
+  const menuEdit = useClosingMenuEdit(reportDate);
 
   const [batches, setBatches] =
     useState<CardImportBatchSummary[]>([]);
@@ -650,7 +614,7 @@ export default function CardPerformanceOverview({
           );
 
           setEditable(
-            editableResult.data === true
+            editableResult.data === true && menuEdit.allowWrite
           );
 
           const storeRow =
@@ -717,6 +681,7 @@ export default function CardPerformanceOverview({
       [
         reportDate,
         supabase,
+        menuEdit.allowWrite,
       ]
     );
 
@@ -815,6 +780,11 @@ export default function CardPerformanceOverview({
         dataset:
           DatasetConfig
       ) => {
+        if (!editable) {
+          setErrorMessage("카드실적을 수정하려면 이 메뉴의 [수정]을 먼저 선택해주세요.");
+          return;
+        }
+
         const state =
           getSlotState(
             batches,
@@ -853,6 +823,7 @@ export default function CardPerformanceOverview({
       },
       [
         batches,
+        editable,
         reportDate,
       ]
     );
@@ -1050,25 +1021,13 @@ export default function CardPerformanceOverview({
           return;
         }
 
+        publishClosingDate(value);
         router.push(
           `/card-management?date=${encodeURIComponent(value)}`
         );
       },
       [router]
     );
-
-
-  const goToday =
-    useCallback(() => {
-      const today =
-        getKstTodayString();
-
-      if (today) {
-        handleDateChange(
-          today
-        );
-      }
-    }, [handleDateChange]);
 
 
   const handleApplied =
@@ -1090,6 +1049,8 @@ export default function CardPerformanceOverview({
   return (
     <>
       <div className="space-y-6">
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} requiresMenuEdit={menuEdit.requiresMenuEdit} isClosed={menuEdit.isClosed} enabled={menuEdit.enabled}
+          error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="flex flex-col gap-4 rounded-[24px] border border-[#E6E8EC] bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -1128,14 +1089,6 @@ export default function CardPerformanceOverview({
                 className="bg-transparent text-[14px] font-bold text-[#2D3035] outline-none"
               />
             </div>
-
-            <button
-              type="button"
-              onClick={goToday}
-              className="h-[46px] rounded-[14px] border border-[#DDE0E5] bg-white px-4 text-[13px] font-bold text-[#555A63] transition hover:bg-[#F6F7F8]"
-            >
-              오늘
-            </button>
 
           </div>
         </section>
