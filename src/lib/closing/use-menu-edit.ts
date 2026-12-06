@@ -3,6 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
+function getKoreanToday() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 type StatusSnapshot = {
   date: string;
   status: string | null;
@@ -37,15 +48,22 @@ export function useClosingMenuEdit(reportDate: string) {
     };
   }, [reportDate, supabase]);
 
+  const isPastDate = reportDate < getKoreanToday();
+
   // A status response for a previous date is never sufficient to edit a new date.
   const loaded = snapshot?.date === reportDate;
   const closingStatus = loaded ? snapshot.status : null;
   const error = loaded ? snapshot.error : null;
   const isReopened = loaded && closingStatus === "editing";
   const enabled = enabledDate === reportDate;
-  const allowWrite = loaded && !error && closingStatus !== "closed" && (!isReopened || enabled);
-  const startEditing = useCallback(() => setEnabledDate(reportDate), [reportDate]);
+  const requiresMenuEdit = isPastDate;
+  const isClosed = loaded && closingStatus === "closed";
+  const allowWrite = loaded && !error && !isClosed && (!requiresMenuEdit || enabled);
+  const startEditing = useCallback(() => {
+    if (!loaded || error || isClosed || !isPastDate) return;
+    setEnabledDate(reportDate);
+  }, [error, isClosed, isPastDate, loaded, reportDate]);
   const endEditing = useCallback(() => setEnabledDate(null), []);
 
-  return { loaded, isReopened, allowWrite, enabled, error, startEditing, endEditing };
+  return { loaded, isReopened, isPastDate, isClosed, requiresMenuEdit, allowWrite, enabled, error, startEditing, endEditing };
 }

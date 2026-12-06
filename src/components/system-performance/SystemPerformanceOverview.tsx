@@ -1261,7 +1261,7 @@ export default function SystemPerformanceOverview({
   return (
     <>
       <div className="space-y-5">
-        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} enabled={menuEdit.enabled}
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} requiresMenuEdit={menuEdit.requiresMenuEdit} isClosed={menuEdit.isClosed} enabled={menuEdit.enabled}
         error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 sm:p-6">

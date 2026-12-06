@@ -1049,7 +1049,7 @@ export default function CardPerformanceOverview({
   return (
     <>
       <div className="space-y-6">
-        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} enabled={menuEdit.enabled}
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} requiresMenuEdit={menuEdit.requiresMenuEdit} isClosed={menuEdit.isClosed} enabled={menuEdit.enabled}
           error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="flex flex-col gap-4 rounded-[24px] border border-[#E6E8EC] bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">

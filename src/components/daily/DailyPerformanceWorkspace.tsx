@@ -270,6 +270,10 @@ export default function DailyPerformanceWorkspace({
   const editVersionRef =
     useRef(0);
 
+  // 자동 임시저장과 최종 제출이 겹쳐 submitted 상태를 draft로 되돌리지 않도록 직렬화합니다.
+  const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const finalizingRef = useRef(false);
+
   const loadSequenceRef =
     useRef(0);
 
@@ -491,7 +495,7 @@ export default function DailyPerformanceWorkspace({
   /*
    * Draft 저장
    */
-  const persistDraft =
+  const persistDraftImpl =
     useCallback(
       async (
         targetReportId: string,
@@ -609,6 +613,18 @@ export default function DailyPerformanceWorkspace({
         supabase,
       ]
     );
+
+
+  const persistDraft = useCallback(
+    (targetReportId: string, sourceSnapshot: Record<string, string>) => {
+      const next = draftWriteQueueRef.current
+        .catch(() => undefined)
+        .then(() => persistDraftImpl(targetReportId, sourceSnapshot));
+      draftWriteQueueRef.current = next;
+      return next;
+    },
+    [persistDraftImpl]
+  );
 
 
   /*
@@ -1118,6 +1134,8 @@ export default function DailyPerformanceWorkspace({
   useEffect(() => {
     if (
       !dirtyRef.current ||
+      finalizingRef.current ||
+      !menuEdit.allowWrite ||
       !reportId ||
       selectedNoPerformanceConfirmed
     ) {
@@ -1138,7 +1156,9 @@ export default function DailyPerformanceWorkspace({
       window.setTimeout(
         async () => {
           if (
-            !dirtyRef.current
+            !dirtyRef.current ||
+            finalizingRef.current ||
+            !menuEdit.allowWrite
           ) {
             return;
           }
@@ -1195,6 +1215,7 @@ export default function DailyPerformanceWorkspace({
     persistDraft,
     reportId,
     selectedNoPerformanceConfirmed,
+    menuEdit.allowWrite,
     values,
   ]);
 
@@ -1210,6 +1231,7 @@ export default function DailyPerformanceWorkspace({
       if (
         !closingEditableLoaded ||
         !isClosingEditable ||
+        !menuEdit.allowWrite ||
         !isAttributionInputAllowed ||
         selectedNoPerformanceConfirmed
       ) {
@@ -1666,6 +1688,7 @@ export default function DailyPerformanceWorkspace({
       }
 
 
+      finalizingRef.current = true;
       setIsSubmitting(
         true
       );
@@ -1745,6 +1768,27 @@ export default function DailyPerformanceWorkspace({
         setClosingStatusRefreshKey(
           (value) => value + 1
         );
+        window.dispatchEvent(new CustomEvent("daily-performance-status-changed", {
+          detail: { reportDate: selectedDate },
+        }));
+
+        // 저장 완료와 마감 준비상태는 서로 다른 DB 판정입니다.
+        // 실제 완료 판정을 재조회해 불일치가 있으면 잘못된 완료 안내를 피합니다.
+        const statusCheck = await supabase.rpc("get_daily_manager_attendance_status", {
+          p_report_date: selectedDate,
+        });
+        if (statusCheck.error) {
+          setLoadError("일실적은 저장됐으나 마감 상태를 확인하지 못했습니다. 상태를 다시 조회해주세요.");
+        } else {
+          const row = (statusCheck.data ?? []).find((entry: { manager_id?: string }) =>
+            entry.manager_id === selectedManagerId
+          ) as { is_present?: boolean; status_code?: string } | undefined;
+          if (row && row.status_code !== "input_complete") {
+            setLoadError(row.is_present
+              ? `일실적은 저장됐지만 마감 판정이 '${row.status_code ?? "미확인"}'입니다. 출근 및 저장 상태를 확인해주세요.`
+              : "일실적은 저장됐지만 출근 체크가 없어 마감 완료로 집계되지 않습니다. 출근 상태를 확인해주세요.");
+          }
+        }
       } catch (
         error
       ) {
@@ -1760,6 +1804,7 @@ export default function DailyPerformanceWorkspace({
           "일실적 저장 중 오류가 발생했습니다."
         );
       } finally {
+        finalizingRef.current = false;
         setIsSubmitting(
           false
         );
@@ -1794,15 +1839,18 @@ export default function DailyPerformanceWorkspace({
     <div className="space-y-5">
       <MenuEditBar
         reportDate={selectedDate}
-        isReopened={menuEdit.isReopened}
+        isReopened={menuEdit.isReopened} requiresMenuEdit={menuEdit.requiresMenuEdit} isClosed={menuEdit.isClosed}
         enabled={menuEdit.enabled}
         error={menuEdit.error}
         onStart={menuEdit.startEditing}
         onEnd={menuEdit.endEditing}
         onBeforeEnd={async () => {
           if (isSubmitting || isSwitching) return false;
-          try { await flushPendingDraft(); return true; }
-          catch { window.alert("저장되지 않은 내용이 있습니다. 다시 저장해주세요."); return false; }
+          if (dirtyRef.current || (hasAnyInputValue && reportStatus !== "submitted" && reportStatus !== "closed")) {
+            window.alert("변경한 일실적을 [저장]한 뒤 수정 종료해주세요.");
+            return false;
+          }
+          return true;
         }}
       />
 

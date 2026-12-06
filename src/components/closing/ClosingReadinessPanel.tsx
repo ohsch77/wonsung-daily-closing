@@ -589,6 +589,15 @@ export default function ClosingReadinessPanel({
 
 
   useEffect(() => {
+    const reloadWhenDailyStatusChanges = (event: Event) => {
+      const changedDate = (event as CustomEvent<{ reportDate?: string }>).detail?.reportDate;
+      if (!changedDate || changedDate === reportDate) void loadData();
+    };
+    window.addEventListener("daily-performance-status-changed", reloadWhenDailyStatusChanges);
+    return () => window.removeEventListener("daily-performance-status-changed", reloadWhenDailyStatusChanges);
+  }, [loadData, reportDate]);
+
+  useEffect(() => {
     if (
       loading ||
       errorMessage ||
@@ -797,7 +806,7 @@ export default function ClosingReadinessPanel({
               onClick={() => { setModalOffset({x:0,y:0}); setShowAllManagers(true); }}
               className="absolute bottom-4 right-4 text-[11px] font-black text-[#A50034] underline underline-offset-2"
             >
-              전체 매니저 상태 보기
+              출근 매니저 상태 보기
             </button>
           ) : undefined}
         />
@@ -835,7 +844,7 @@ export default function ClosingReadinessPanel({
       {showAllManagers && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 px-4" role="presentation"
           onMouseDown={(event) => { if (event.target === event.currentTarget) setShowAllManagers(false); }}>
-          <section role="dialog" aria-modal="true" aria-label="매니저별 일실적 상태"
+          <section role="dialog" aria-modal="true" aria-label="출근 매니저별 일실적 상태"
             className="w-full max-w-[480px] overflow-hidden rounded-[18px] bg-white shadow-2xl"
             style={{ transform: `translate(${modalOffset.x}px, ${modalOffset.y}px)` }}>
             <div className="flex cursor-move select-none items-center justify-between border-b border-[#ECEEF1] px-5 py-4"
@@ -850,18 +859,21 @@ export default function ClosingReadinessPanel({
               }}
               onPointerUp={() => {dragStart.current=null;}}
               onPointerCancel={() => {dragStart.current=null;}}>
-              <div><p className="text-[15px] font-black text-[#25282D]">{reportDate} 매니저별 일실적 현황</p>
+              <div><p className="text-[15px] font-black text-[#25282D]">{reportDate} 출근 매니저별 일실적 현황</p>
                 <p className="mt-1 text-[11px] text-[#8A8F97]">제목줄을 잡아 이동할 수 있습니다.</p></div>
               <button type="button" onClick={() => setShowAllManagers(false)} aria-label="닫기"
                 className="rounded-full bg-[#F2F3F5] p-2 text-[#666B73]"><X size={17}/></button>
             </div>
             <div className="max-h-[60vh] space-y-2 overflow-y-auto p-5">
-              {managerRows.map((row) => (
+              {managerRows.filter((row) => row.is_present).map((row) => (
                 <div key={row.manager_id} className="rounded-[10px] border border-[#ECEEF1] px-3 py-2">
                   {memberBadge(row)}
-                  <p className="text-[10px] text-[#8A8F97]">{row.is_present ? "출근" : "출근 미선택"}</p>
+                  <p className="text-[10px] text-[#8A8F97]">출근</p>
                 </div>
               ))}
+              {!managerRows.some((row) => row.is_present) && (
+                <p className="py-5 text-center text-[12px] text-[#8A8F97]">선택 날짜에 출근 체크된 매니저가 없습니다.</p>
+              )}
             </div>
           </section>
         </div>
