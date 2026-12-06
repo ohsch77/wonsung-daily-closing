@@ -450,7 +450,12 @@ export default function ClosingReportClient({ initialDate }: { initialDate?: str
                   onClick={() => changeReportDate(today)}
                   className="h-[42px] rounded-[13px] border border-[#DDE0E4] bg-white px-4 text-[11px] font-black text-[#666B73] transition hover:border-[#C6CBD1] hover:bg-[#FAFAFB]"
                 >
-                  오늘
+                  <span className="flex flex-col items-center justify-center leading-[1.15]">
+                    <span>오늘</span>
+                    <span className="mt-0.5 text-[9px] font-semibold text-[#92969D]">
+                      이동
+                    </span>
+                  </span>
                 </button>
               )}
             </div>

@@ -890,7 +890,7 @@ export default function ClosingReadinessPanel({
               attendance.attendance_count ===
                 0 && (
                 <p>
-                  · 일실적: 출근 매니저가 선택되지 않았습니다. 일실적 상단에서 오늘 출근 매니저를 먼저 선택해주세요.
+                  · 일실적: 출근 매니저가 선택되지 않았습니다. 일실적 상단에서 선택한 날짜의 출근 매니저를 먼저 선택해주세요.
                 </p>
               )}
 

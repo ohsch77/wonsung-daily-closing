@@ -609,7 +609,7 @@ export default function OffdayAttributionGuard({
 
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-black text-[#755217]">
-            {managerName} 매니저는 오늘 휴무입니다.
+            {managerName} 매니저는 {reportDate} 휴무입니다.
           </p>
 
           <p className="mt-1 text-[10px] font-semibold leading-5 text-[#8B744C]">
