@@ -397,50 +397,6 @@ function formatDateLabel(
 }
 
 
-function getKstTodayString() {
-  const parts =
-    new Intl.DateTimeFormat(
-      "en-CA",
-      {
-        timeZone: "Asia/Seoul",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }
-    ).formatToParts(
-      new Date()
-    );
-
-  const year =
-    parts.find(
-      (part) =>
-        part.type === "year"
-    )?.value;
-
-  const month =
-    parts.find(
-      (part) =>
-        part.type === "month"
-    )?.value;
-
-  const day =
-    parts.find(
-      (part) =>
-        part.type === "day"
-    )?.value;
-
-  if (
-    !year ||
-    !month ||
-    !day
-  ) {
-    return "";
-  }
-
-  return `${year}-${month}-${day}`;
-}
-
-
 function SummaryCard({
   title,
   amount,
@@ -1074,19 +1030,6 @@ export default function CardPerformanceOverview({
     );
 
 
-  const goToday =
-    useCallback(() => {
-      const today =
-        getKstTodayString();
-
-      if (today) {
-        handleDateChange(
-          today
-        );
-      }
-    }, [handleDateChange]);
-
-
   const handleApplied =
     useCallback(
       (
@@ -1146,14 +1089,6 @@ export default function CardPerformanceOverview({
                 className="bg-transparent text-[14px] font-bold text-[#2D3035] outline-none"
               />
             </div>
-
-            <button
-              type="button"
-              onClick={goToday}
-              className="h-[46px] rounded-[14px] border border-[#DDE0E5] bg-white px-4 text-[13px] font-bold text-[#555A63] transition hover:bg-[#F6F7F8]"
-            >
-              오늘
-            </button>
 
           </div>
         </section>

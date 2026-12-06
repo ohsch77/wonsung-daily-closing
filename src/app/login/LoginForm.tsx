@@ -35,7 +35,7 @@ export default function LoginForm() {
   ) => {
     const value = event.target.value
       .toUpperCase()
-      .replace(/\s/g, "");
+      .replace(/[^A-Z0-9]/g, "");
 
     setEmployeeNo(value);
   };

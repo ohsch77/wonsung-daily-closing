@@ -119,6 +119,7 @@ function StatusCard({
     <div
       className={[
         "rounded-[16px] border p-4",
+        details ? "relative" : "",
         ready
           ? "border-[#D6E9DC] bg-[#F5FBF7]"
           : "border-[#F0D9C2] bg-[#FFF9EF]",
@@ -645,7 +646,6 @@ export default function ClosingReadinessPanel({
 
   const attendance =
     data.attendance;
-  const presentManagers = managerRows.filter((row) => row.is_present);
   const managerStatusText = (code: string, label: string) => {
     if (code === "input_complete") return "입력완료";
     if (code === "no_performance") return "무실적 확인";
@@ -792,18 +792,13 @@ export default function ClosingReadinessPanel({
           Icon={UsersRound}
           caption={dailyCaption}
           details={managerRows.length > 0 ? (
-            <div className="mt-3 border-t border-[#F0D9C2] pt-2">
-              {presentManagers.slice(0, 4).map(memberBadge)}
-              {presentManagers.length > 4 && (
-                <p className="mt-1 text-[10px] font-bold text-[#777C85]">
-                  출근자 외 {presentManagers.length - 4}명
-                </p>
-              )}
-              <button type="button" onClick={() => { setModalOffset({x:0,y:0}); setShowAllManagers(true); }}
-                className="mt-1 text-[11px] font-black text-[#A50034] underline underline-offset-2">
-                전체 매니저 상태 보기
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => { setModalOffset({x:0,y:0}); setShowAllManagers(true); }}
+              className="absolute bottom-4 right-4 text-[11px] font-black text-[#A50034] underline underline-offset-2"
+            >
+              전체 매니저 상태 보기
+            </button>
           ) : undefined}
         />
 
