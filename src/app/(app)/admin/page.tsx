@@ -240,6 +240,7 @@ function toMetricRows(
             row.name ?? ""
           ),
         unit,
+        vatExcluded: row.vat_excluded === true && unit === "amount",
         effectSign:
           rawEffectSign < 0
             ? -1
@@ -342,6 +343,7 @@ export default async function AdminPage() {
     managersResult,
     metricSettingsResult,
     expenseCategoriesResult,
+    metricVatResult,
   ] =
     await Promise.all([
       measureServerPerformance(
@@ -362,17 +364,21 @@ export default async function AdminPage() {
           "admin_list_sales_cash_expense_categories"
         )
       ),
+      // VAT preference is a new additive column. Do not modify existing admin RPCs.
+      supabase.from("metrics").select("id,vat_excluded"),
     ]);
 
   if (
     managersResult.error ||
     metricSettingsResult.error ||
-    expenseCategoriesResult.error
+    expenseCategoriesResult.error ||
+    metricVatResult.error
   ) {
     const errorMessage =
       managersResult.error?.message ??
       metricSettingsResult.error?.message ??
       expenseCategoriesResult.error?.message ??
+      metricVatResult.error?.message ??
       "설정 데이터를 불러오지 못했습니다.";
 
     return (
@@ -418,10 +424,13 @@ export default async function AdminPage() {
       payload.categories
     );
 
-  const metrics =
-    toMetricRows(
-      payload.metrics
-    );
+  const vatByMetricId = new Map(
+    (metricVatResult.data ?? []).map((row) => [row.id, row.vat_excluded === true])
+  );
+  const metrics = toMetricRows(payload.metrics).map((metric) => ({
+    ...metric,
+    vatExcluded: metric.unit === "amount" && vatByMetricId.get(metric.id) === true,
+  }));
 
 
   const expenseCategories =
