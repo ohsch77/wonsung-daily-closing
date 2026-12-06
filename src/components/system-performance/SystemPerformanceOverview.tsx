@@ -28,6 +28,8 @@ import {
 } from "next/navigation";
 
 import dynamic from "next/dynamic";
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
 
 const SystemPerformanceInputModal = dynamic(() =>
   import("@/components/system-performance/SystemPerformanceInputModal")
@@ -36,6 +38,8 @@ const SystemPerformanceInputModal = dynamic(() =>
 import type {
   SystemPerformanceInputTarget,
 } from "@/components/system-performance/SystemPerformanceInputModal";
+
+import { publishClosingDate } from "@/lib/closing/shared-date";
 
 import {
   createClient,
@@ -741,6 +745,10 @@ export default function SystemPerformanceOverview({
     );
 
 
+  useEffect(() => { publishClosingDate(reportDate); }, [reportDate]);
+
+  const menuEdit = useClosingMenuEdit(reportDate);
+
   const dateInputRef =
     useRef<HTMLInputElement | null>(
       null
@@ -907,9 +915,8 @@ export default function SystemPerformanceOverview({
 
 
   const isClosingLocked =
-    closingStatusLoaded &&
-    closingStatus ===
-      "closed";
+    !closingStatusLoaded || !menuEdit.loaded ||
+    closingStatus === "closed" || !menuEdit.allowWrite;
 
 
   const handleDateChange =
@@ -922,6 +929,7 @@ export default function SystemPerformanceOverview({
         return;
       }
 
+      publishClosingDate(value);
       router.push(
         `/system-performance?date=${encodeURIComponent(value)}`
       );
@@ -1309,6 +1317,8 @@ export default function SystemPerformanceOverview({
   return (
     <>
       <div className="space-y-5">
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} enabled={menuEdit.enabled}
+        error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 sm:p-6">
 

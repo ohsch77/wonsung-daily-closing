@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useSharedClosingDate, dateAwareHref } from "@/lib/closing/shared-date";
+
 import {
   isNavigationItemActive,
   navigationItems,
@@ -20,6 +22,7 @@ export default function AppSidebar({
   manager,
 }: Props) {
   const pathname = usePathname();
+  const sharedDate = useSharedClosingDate();
 
   const visibleItems =
     navigationItems.filter(
@@ -58,7 +61,7 @@ export default function AppSidebar({
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={dateAwareHref(item.href, sharedDate)}
                 className={[
                   "group relative flex h-[46px] items-center gap-3 rounded-[12px] px-3 text-[14px] font-semibold transition",
                   active

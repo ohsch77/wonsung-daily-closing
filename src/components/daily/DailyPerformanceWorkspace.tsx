@@ -16,9 +16,14 @@ import {
   Save,
 } from "lucide-react";
 
+import { publishClosingDate } from "@/lib/closing/shared-date";
+
 import {
   createClient,
 } from "@/lib/supabase/client";
+
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
 
 import DailyManagerClosingStatusPanel from "@/components/daily-performance/DailyManagerClosingStatusPanel";
 import OffdayAttributionGuard from "@/components/daily-performance/OffdayAttributionGuard";
@@ -38,6 +43,7 @@ type Props = {
   currentManagerId: string;
   currentUserId: string;
   today: string;
+  initialDate: string;
 };
 
 
@@ -124,6 +130,7 @@ export default function DailyPerformanceWorkspace({
   currentManagerId,
   currentUserId,
   today,
+  initialDate,
 }: Props) {
   const supabase =
     useMemo(
@@ -134,7 +141,13 @@ export default function DailyPerformanceWorkspace({
   const [
     selectedDate,
     setSelectedDate,
-  ] = useState(today);
+  ] = useState(initialDate);
+
+  useEffect(() => {
+    publishClosingDate(selectedDate);
+  }, [selectedDate]);
+
+  const menuEdit = useClosingMenuEdit(selectedDate);
 
   const [
     selectedManagerId,
@@ -688,7 +701,7 @@ export default function DailyPerformanceWorkspace({
       }
 
       const editable =
-        editableData === true;
+        editableData === true && menuEdit.allowWrite;
 
       let {
         data: report,
@@ -1001,6 +1014,7 @@ export default function DailyPerformanceWorkspace({
     selectedDate,
     selectedManagerId,
     supabase,
+    menuEdit.allowWrite,
   ]);
 
 
@@ -1504,6 +1518,7 @@ export default function DailyPerformanceWorkspace({
         setSelectedDate(
           value
         );
+        publishClosingDate(value);
       } catch (
         error
       ) {
@@ -1777,6 +1792,19 @@ export default function DailyPerformanceWorkspace({
 
   return (
     <div className="space-y-5">
+      <MenuEditBar
+        reportDate={selectedDate}
+        isReopened={menuEdit.isReopened}
+        enabled={menuEdit.enabled}
+        error={menuEdit.error}
+        onStart={menuEdit.startEditing}
+        onEnd={menuEdit.endEditing}
+        onBeforeEnd={async () => {
+          if (isSubmitting || isSwitching) return false;
+          try { await flushPendingDraft(); return true; }
+          catch { window.alert("저장되지 않은 내용이 있습니다. 다시 저장해주세요."); return false; }
+        }}
+      />
 
       {/* Header */}
       <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 sm:p-6">
@@ -2024,11 +2052,13 @@ export default function DailyPerformanceWorkspace({
       </section>
 
 
+<fieldset disabled={!menuEdit.allowWrite}>
       <DailyAttendanceSelector
         key={`${selectedDate}-${closingStatusRefreshKey}`}
         reportDate={selectedDate}
         managers={managers}
       />
+      </fieldset>
 
 
       {closingEditableLoaded &&
@@ -2156,6 +2186,7 @@ export default function DailyPerformanceWorkspace({
           </section>
 
 
+<fieldset disabled={!menuEdit.allowWrite}>
           <OffdayAttributionGuard
             reportDate={
               selectedDate
@@ -2201,6 +2232,7 @@ export default function DailyPerformanceWorkspace({
               );
             }}
 />
+</fieldset>
 
           {/* Metrics */}
           <div className="grid items-start gap-4 xl:grid-cols-2">
@@ -2478,6 +2510,7 @@ export default function DailyPerformanceWorkspace({
           </section>
 
 
+<fieldset disabled={!menuEdit.allowWrite}>
           <DailyManagerClosingStatusPanel
             key={`${selectedDate}-${closingStatusRefreshKey}`}
             reportDate={selectedDate}
@@ -2487,6 +2520,7 @@ export default function DailyPerformanceWorkspace({
               )
             }
           />
+          </fieldset>
 
         </>
       )}

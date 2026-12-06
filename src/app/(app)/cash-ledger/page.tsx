@@ -1,3 +1,4 @@
+import { isClosingDate } from "@/lib/closing/date-validation";
 import { getRequestClaims, getRequestManager } from "@/lib/supabase/request-cache";
 import {
   redirect,
@@ -69,7 +70,10 @@ function getKstToday() {
 }
 
 
-export default async function CashLedgerPage() {
+export default async function CashLedgerPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+  const { date } = await searchParams;
+  const today = getKstToday();
+  const initialDate = isClosingDate(date) && date <= today ? date : today;
   const supabase =
     await createClient();
 
@@ -225,7 +229,8 @@ export default async function CashLedgerPage() {
 
   return (
     <CashLedgerCenter
-      today={getKstToday()}
+      today={today}
+      initialDate={initialDate}
       currentManagerName={
         String(
           managerResult.data.name

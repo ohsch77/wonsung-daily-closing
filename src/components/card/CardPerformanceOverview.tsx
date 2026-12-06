@@ -32,6 +32,10 @@ const CardImportModal = dynamic(() =>
   import("@/components/card/CardImportModal")
 );
 
+import { publishClosingDate } from "@/lib/closing/shared-date";
+import MenuEditBar from "@/components/closing/MenuEditBar";
+import { useClosingMenuEdit } from "@/lib/closing/use-menu-edit";
+
 import {
   createClient,
 } from "@/lib/supabase/client";
@@ -506,6 +510,10 @@ export default function CardPerformanceOverview({
       []
     );
 
+  useEffect(() => { publishClosingDate(reportDate); }, [reportDate]);
+
+  const menuEdit = useClosingMenuEdit(reportDate);
+
   const [batches, setBatches] =
     useState<CardImportBatchSummary[]>([]);
 
@@ -650,7 +658,7 @@ export default function CardPerformanceOverview({
           );
 
           setEditable(
-            editableResult.data === true
+            editableResult.data === true && menuEdit.allowWrite
           );
 
           const storeRow =
@@ -717,6 +725,7 @@ export default function CardPerformanceOverview({
       [
         reportDate,
         supabase,
+        menuEdit.allowWrite,
       ]
     );
 
@@ -815,6 +824,11 @@ export default function CardPerformanceOverview({
         dataset:
           DatasetConfig
       ) => {
+        if (!editable) {
+          setErrorMessage("카드실적을 수정하려면 이 메뉴의 [수정]을 먼저 선택해주세요.");
+          return;
+        }
+
         const state =
           getSlotState(
             batches,
@@ -853,6 +867,7 @@ export default function CardPerformanceOverview({
       },
       [
         batches,
+        editable,
         reportDate,
       ]
     );
@@ -1050,6 +1065,7 @@ export default function CardPerformanceOverview({
           return;
         }
 
+        publishClosingDate(value);
         router.push(
           `/card-management?date=${encodeURIComponent(value)}`
         );
@@ -1090,6 +1106,8 @@ export default function CardPerformanceOverview({
   return (
     <>
       <div className="space-y-6">
+        <MenuEditBar reportDate={reportDate} isReopened={menuEdit.isReopened} enabled={menuEdit.enabled}
+          error={menuEdit.error} onStart={menuEdit.startEditing} onEnd={menuEdit.endEditing} />
 
         <section className="flex flex-col gap-4 rounded-[24px] border border-[#E6E8EC] bg-white p-5 shadow-sm sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <div>

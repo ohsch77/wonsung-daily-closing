@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useState,
 } from "react";
 
@@ -9,6 +10,8 @@ import {
   CalendarDays,
   PencilLine,
 } from "lucide-react";
+
+import { publishClosingDate } from "@/lib/closing/shared-date";
 
 import CashLedgerWorkspace from "@/components/cash-ledger/CashLedgerWorkspace";
 import CashLedgerMonthlyHistory from "@/components/cash-ledger/CashLedgerMonthlyHistory";
@@ -21,6 +24,7 @@ import type {
 
 type Props = {
   today: string;
+  initialDate: string;
   currentManagerName: string;
   categories: CashExpenseCategory[];
   managers: CashExpenseManager[];
@@ -34,6 +38,7 @@ type ViewMode =
 
 export default function CashLedgerCenter({
   today,
+  initialDate,
   currentManagerName,
   categories,
   managers,
@@ -48,12 +53,15 @@ export default function CashLedgerCenter({
   const [
     dailyDate,
     setDailyDate,
-  ] = useState(today);
+  ] = useState(initialDate);
+
+  useEffect(() => { publishClosingDate(dailyDate); }, [dailyDate]);
 
   const handleDailyDateChange =
     useCallback(
       (date: string) => {
         setDailyDate(date);
+        publishClosingDate(date);
       },
       []
     );
@@ -62,6 +70,7 @@ export default function CashLedgerCenter({
     useCallback(
       (date: string) => {
         setDailyDate(date);
+        publishClosingDate(date);
         setViewMode("daily");
       },
       []
