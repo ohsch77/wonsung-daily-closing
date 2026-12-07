@@ -726,7 +726,7 @@ function drawReportCanvas(
         width - prefixWidth - 4,
         lineHeight,
         {
-          size: isTotal ? 26 : 25,
+          size: (isTotal ? 26 : 25) * 0.8,
           minSize: 15,
           weight: isTotal || row.emphasize ? 900 : 750,
           align: "right",
