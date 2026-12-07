@@ -527,90 +527,46 @@ function drawReportCanvas(
   payload: ClosingReportPayload,
   sections: ReportSection[] = REPORT_SECTIONS
 ) {
-  const scale = 2;
+  /*
+   * KakaoTalk mobile report image (rendering only).
+   * Source values, VAT conversions, report totals and the report RPC stay
+   * unchanged. Every manager occupies one column; each cell has daily/MTD.
+   * More than six managers are displayed in consecutive blocks in ONE PNG.
+   */
+  const managers = payload.managers ?? [];
+  const MANAGERS_PER_BLOCK = 6;
+  const managerBlocks: ReportManager[][] = [];
 
-  const pageMargin = 34;
-  const titleHeight = 96;
-  const headerTopHeight = 46;
-  const headerBottomHeight = 36;
-  const rowHeight = 36;
-  const sectionWidth = 108;
-  const itemWidth = 144;
-  const valueWidth = 102;
-
-  const managers =
-    payload.managers ?? [];
-
-  const bodyRowCount =
-    sections.reduce(
-      (
-        count,
-        section
-      ) =>
-        count +
-        section.rows.length,
-      0
-    );
-
-  const valueColumnCount =
-    (managers.length + 1) *
-    2;
-
-  const tableWidth =
-    sectionWidth +
-    itemWidth +
-    valueWidth *
-      valueColumnCount;
-
-  const logicalWidth =
-    tableWidth +
-    pageMargin * 2;
-
-  const logicalHeight =
-    pageMargin +
-    titleHeight +
-    headerTopHeight +
-    headerBottomHeight +
-    bodyRowCount *
-      rowHeight +
-    pageMargin;
-
-  const canvas =
-    document.createElement(
-      "canvas"
-    );
-
-  canvas.width =
-    logicalWidth * scale;
-  canvas.height =
-    logicalHeight * scale;
-
-  const context =
-    canvas.getContext(
-      "2d"
-    );
-
-  if (!context) {
-    throw new Error(
-      "마감보고 이미지를 생성할 수 없습니다."
-    );
+  for (let i = 0; i < managers.length; i += MANAGERS_PER_BLOCK) {
+    managerBlocks.push(managers.slice(i, i + MANAGERS_PER_BLOCK));
+  }
+  if (managerBlocks.length === 0) {
+    managerBlocks.push([]);
   }
 
-  context.scale(
-    scale,
-    scale
-  );
+  const logicalWidth = 1120;
+  const pageMargin = 30;
+  const tableWidth = logicalWidth - pageMargin * 2;
+  const itemWidth = 190;
+  const totalWidth = 150;
+  const headerHeight = 55;
+  const sectionTitleHeight = 53;
+  const rowHeight = 70;
+  const sectionGap = 18;
+  const titleHeight = 112;
+  const blockLabelHeight = managerBlocks.length > 1 ? 64 : 0;
+  const footerHeight = 25;
+  const fontFamily =
+    "'Pretendard', 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 
   const colors = {
     page: "#FFFFFF",
-    border: "#C7CCD2",
-    strongBorder: "#8C939B",
     title: "#20242A",
     lgRed: "#A50034",
     header: "#3E444B",
     headerText: "#FFFFFF",
-    subHeader: "#EEF1F4",
-    section: "#F1F3F5",
+    border: "#BFC5CC",
+    strongBorder: "#828A93",
     body: "#FFFFFF",
     totalRow: "#F6EFE6",
     rateRow: "#EEF4F8",
@@ -618,23 +574,41 @@ function drawReportCanvas(
     totalColumnStrong: "#FBE7C8",
     text: "#252A31",
     muted: "#69717A",
-    divider: "#9EA5AD",
-    sectionDivider: "#7E868F",
+    totalHeader: "#C97820",
   };
 
-  const fontFamily =
-    "'Pretendard', 'Noto Sans KR', 'Malgun Gothic', sans-serif";
-
-  context.fillStyle =
-    colors.page;
-  context.fillRect(
-    0,
-    0,
-    logicalWidth,
-    logicalHeight
+  const sectionsHeight = sections.reduce(
+    (height, section) =>
+      height +
+      sectionTitleHeight +
+      headerHeight +
+      section.rows.length * rowHeight +
+      sectionGap,
+    0
   );
 
-  const drawRect = (
+  // Keep the canvas dimension safe as the manager/category list grows.
+  const logicalHeight =
+    pageMargin +
+    titleHeight +
+    managerBlocks.length * (blockLabelHeight + sectionsHeight) +
+    footerHeight +
+    pageMargin;
+  const scale = Math.min(2, 16000 / logicalHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(logicalWidth * scale);
+  canvas.height = Math.round(logicalHeight * scale);
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    throw new Error("마감보고 이미지를 생성할 수 없습니다.");
+  }
+
+  context.scale(scale, scale);
+  context.fillStyle = colors.page;
+  context.fillRect(0, 0, logicalWidth, logicalHeight);
+
+  const rect = (
     x: number,
     y: number,
     width: number,
@@ -644,387 +618,271 @@ function drawReportCanvas(
     lineWidth = 1
   ) => {
     context.fillStyle = fill;
-    context.fillRect(
-      x,
-      y,
-      width,
-      height
-    );
-
-    context.strokeStyle =
-      stroke;
-    context.lineWidth =
-      lineWidth;
-    context.strokeRect(
-      x,
-      y,
-      width,
-      height
-    );
+    context.fillRect(x, y, width, height);
+    context.strokeStyle = stroke;
+    context.lineWidth = lineWidth;
+    context.strokeRect(x, y, width, height);
   };
 
-  const drawText = (
-    text: string,
+  const text = (
+    value: string,
     x: number,
     y: number,
     width: number,
     height: number,
     options: {
       size?: number;
+      minSize?: number;
       weight?: number;
       color?: string;
       align?: CanvasTextAlign;
       padding?: number;
     } = {}
   ) => {
+    if (!value) return;
     const {
-      size = 16,
+      size = 25,
+      minSize = 15,
       weight = 700,
       color = colors.text,
       align = "center",
-      padding = 8,
+      padding = 10,
     } = options;
+    let actualSize = size;
+    const maxTextWidth = Math.max(width - padding * 2, 10);
 
-    context.fillStyle = color;
-    context.font = `${weight} ${size}px ${fontFamily}`;
     context.textAlign = align;
-    context.textBaseline =
-      "middle";
+    context.textBaseline = "middle";
+    context.fillStyle = color;
+    context.font = `${weight} ${actualSize}px ${fontFamily}`;
 
-    const textX =
+    // Numbers and long configured labels must never overflow the next cell.
+    while (
+      context.measureText(value).width > maxTextWidth &&
+      actualSize > minSize
+    ) {
+      actualSize -= 1;
+      context.font = `${weight} ${actualSize}px ${fontFamily}`;
+    }
+
+    const actualX =
       align === "left"
         ? x + padding
         : align === "right"
           ? x + width - padding
           : x + width / 2;
 
-    const lines =
-      String(text)
-        .split("\n");
-
-    if (
-      lines.length === 1
-    ) {
-      context.fillText(
-        lines[0],
-        textX,
-        y + height / 2
-      );
-
-      return;
-    }
-
-    const lineHeight =
-      size * 1.15;
-    const totalLineHeight =
-      lineHeight *
-      lines.length;
-    const startY =
-      y +
-      height / 2 -
-      totalLineHeight / 2 +
-      lineHeight / 2;
-
-    lines.forEach(
-      (
-        line,
-        index
-      ) => {
-        context.fillText(
-          line,
-          textX,
-          startY +
-            index *
-              lineHeight
-        );
-      }
-    );
+    context.save();
+    context.beginPath();
+    context.rect(x + 2, y + 2, width - 4, height - 4);
+    context.clip();
+    context.fillText(value, actualX, y + height / 2, maxTextWidth);
+    context.restore();
   };
 
-  const tableX =
-    pageMargin;
-  const titleY =
-    pageMargin;
-  const tableY =
-    titleY +
-    titleHeight;
+  const drawValuePair = (
+    pair: ValuePair,
+    row: ReportRow,
+    x: number,
+    y: number,
+    width: number,
+    isTotal: boolean
+  ) => {
+    const fill = isTotal
+      ? row.emphasize
+        ? colors.totalColumnStrong
+        : colors.totalColumn
+      : row.emphasizeKind === "rate"
+        ? colors.rateRow
+        : row.emphasize
+          ? colors.totalRow
+          : colors.body;
+    rect(x, y, width, rowHeight, fill);
 
-  context.fillStyle =
-    colors.lgRed;
-  context.fillRect(
-    tableX,
-    titleY + 4,
-    5,
-    54
-  );
+    const values = [pair.daily, pair.mtd];
+    const prefixes = ["당", "누"];
+    const lineHeight = rowHeight / 2;
 
-  context.fillStyle =
-    colors.title;
-  context.font =
-    `900 27px ${fontFamily}`;
-  context.textAlign = "left";
-  context.textBaseline =
-    "alphabetic";
-  context.fillText(
+    values.forEach((value, index) => {
+      const displayed = formatValue(value, row.unit);
+
+      // Preserve the existing convention: a zero is an empty cell value.
+      if (!displayed) return;
+
+      const lineY = y + index * lineHeight;
+      const prefixWidth = 32;
+      text(prefixes[index], x + 4, lineY, prefixWidth, lineHeight, {
+        size: 18,
+        minSize: 16,
+        weight: 700,
+        color: isTotal ? colors.text : colors.muted,
+        align: "center",
+        padding: 1,
+      });
+      text(
+        displayed,
+        x + prefixWidth,
+        lineY,
+        width - prefixWidth - 4,
+        lineHeight,
+        {
+          size: (isTotal ? 26 : 25) * 0.8,
+          minSize: 15,
+          weight: isTotal || row.emphasize ? 900 : 750,
+          align: "right",
+          padding: 7,
+        }
+      );
+    });
+  };
+
+  // No separate KPI summary: the image starts with the report itself.
+  context.fillStyle = colors.lgRed;
+  context.fillRect(pageMargin, pageMargin + 6, 7, 65);
+  text(
     "원성점 지점 마감보고",
-    tableX + 20,
-    titleY + 38
+    pageMargin + 23,
+    pageMargin,
+    680,
+    53,
+    {
+      size: 40,
+      minSize: 32,
+      weight: 900,
+      align: "left",
+      padding: 0,
+    }
   );
-
-  context.fillStyle =
-    colors.muted;
-  context.font =
-    `700 16px ${fontFamily}`;
-  context.fillText(
-    getDateTitle(
-      payload.report_date
-    ),
-    tableX + 20,
-    titleY + 67
+  text(
+    getDateTitle(payload.report_date),
+    pageMargin + 23,
+    pageMargin + 54,
+    570,
+    34,
+    {
+      size: 23,
+      weight: 700,
+      color: colors.muted,
+      align: "left",
+      padding: 0,
+    }
   );
-
-  context.textAlign =
-    "right";
-  context.font =
-    `700 13px ${fontFamily}`;
-  context.fillText(
+  text(
     "단위 : KK, 건, %",
-    tableX +
-      tableWidth,
-    titleY + 66
-  );
-
-  const leftWidth =
-    sectionWidth +
-    itemWidth;
-
-  drawRect(
-    tableX,
-    tableY,
-    leftWidth,
-    headerTopHeight +
-      headerBottomHeight,
-    colors.header,
-    colors.strongBorder,
-    1.3
-  );
-
-  drawText(
-    "구분",
-    tableX,
-    tableY,
-    leftWidth,
-    headerTopHeight +
-      headerBottomHeight,
+    logicalWidth - pageMargin - 230,
+    pageMargin + 60,
+    230,
+    29,
     {
-      size: 16,
-      weight: 900,
-      color:
-        colors.headerText,
+      size: 20,
+      weight: 700,
+      color: colors.muted,
+      align: "right",
+      padding: 0,
     }
   );
 
-  let headerX =
-    tableX +
-    leftWidth;
+  let cursorY = pageMargin + titleHeight;
 
-  for (
-    const manager of
-    managers
-  ) {
-    drawRect(
-      headerX,
-      tableY,
-      valueWidth * 2,
-      headerTopHeight,
-      colors.header,
-      colors.strongBorder,
-      1.3
-    );
-
-    drawText(
-      manager.manager_name,
-      headerX,
-      tableY,
-      valueWidth * 2,
-      headerTopHeight,
-      {
-        size: 16,
-        weight: 900,
-        color:
-          colors.headerText,
-      }
-    );
-
-    drawRect(
-      headerX,
-      tableY +
-        headerTopHeight,
-      valueWidth,
-      headerBottomHeight,
-      colors.subHeader,
-      colors.border
-    );
-
-    drawText(
-      "당일",
-      headerX,
-      tableY +
-        headerTopHeight,
-      valueWidth,
-      headerBottomHeight,
-      {
-        size: 13,
-        weight: 900,
-      }
-    );
-
-    drawRect(
-      headerX +
-        valueWidth,
-      tableY +
-        headerTopHeight,
-      valueWidth,
-      headerBottomHeight,
-      colors.subHeader,
-      colors.border
-    );
-
-    drawText(
-      "누적",
-      headerX +
-        valueWidth,
-      tableY +
-        headerTopHeight,
-      valueWidth,
-      headerBottomHeight,
-      {
-        size: 13,
-        weight: 900,
-      }
-    );
-
-    headerX +=
-      valueWidth * 2;
-  }
-
-  drawRect(
-    headerX,
-    tableY,
-    valueWidth * 2,
-    headerTopHeight,
-    "#C97820",
-    colors.strongBorder,
-    1.3
-  );
-
-  drawText(
-    "합계금액",
-    headerX,
-    tableY,
-    valueWidth * 2,
-    headerTopHeight,
-    {
-      size: 17,
-      weight: 900,
-      color:
-        colors.headerText,
+  managerBlocks.forEach((block, blockIndex) => {
+    if (blockLabelHeight > 0) {
+      const start = blockIndex * MANAGERS_PER_BLOCK + 1;
+      const finish = Math.min(start + block.length - 1, managers.length);
+      text(
+        `매니저 ${start}~${finish} / 전체 ${managers.length}명`,
+        pageMargin,
+        cursorY,
+        tableWidth,
+        32,
+        {
+          size: 23,
+          weight: 900,
+          color: colors.lgRed,
+          align: "left",
+          padding: 0,
+        }
+      );
+      text(
+        "합계금액은 블록별 합산이 아닌 지점 전체 실적입니다.",
+        pageMargin,
+        cursorY + 32,
+        tableWidth,
+        24,
+        {
+          size: 18,
+          weight: 700,
+          color: colors.muted,
+          align: "left",
+          padding: 0,
+        }
+      );
+      cursorY += blockLabelHeight;
     }
-  );
 
-  drawRect(
-    headerX,
-    tableY +
-      headerTopHeight,
-    valueWidth,
-    headerBottomHeight,
-    colors.totalColumn,
-    colors.border
-  );
+    const managerWidth =
+      block.length > 0
+        ? (tableWidth - itemWidth - totalWidth) / block.length
+        : 0;
+    const totalX =
+      pageMargin + itemWidth + managerWidth * block.length;
 
-  drawText(
-    "당일",
-    headerX,
-    tableY +
-      headerTopHeight,
-    valueWidth,
-    headerBottomHeight,
-    {
-      size: 14,
-      weight: 900,
-    }
-  );
+    sections.forEach((section) => {
+      // Category headers/rows come directly from the configured sections.
+      rect(
+        pageMargin,
+        cursorY,
+        tableWidth,
+        sectionTitleHeight,
+        colors.header,
+        colors.header,
+        1
+      );
+      text(
+        section.section.replace(/\n/g, " "),
+        pageMargin + 16,
+        cursorY,
+        tableWidth - 32,
+        sectionTitleHeight,
+        {
+          size: 29,
+          minSize: 21,
+          weight: 900,
+          color: colors.headerText,
+          align: "left",
+          padding: 0,
+        }
+      );
+      cursorY += sectionTitleHeight;
 
-  drawRect(
-    headerX +
-      valueWidth,
-    tableY +
-      headerTopHeight,
-    valueWidth,
-    headerBottomHeight,
-    colors.totalColumn,
-    colors.border
-  );
-
-  drawText(
-    "누적",
-    headerX +
-      valueWidth,
-    tableY +
-      headerTopHeight,
-    valueWidth,
-    headerBottomHeight,
-    {
-      size: 14,
-      weight: 900,
-    }
-  );
-
-  let rowY =
-    tableY +
-    headerTopHeight +
-    headerBottomHeight;
-
-  for (
-    const section of
-    sections
-  ) {
-    const sectionHeight =
-      section.rows.length *
-      rowHeight;
-
-    drawRect(
-      tableX,
-      rowY,
-      sectionWidth,
-      sectionHeight,
-      colors.section,
-      colors.border,
-      1
-    );
-
-    drawText(
-      section.section,
-      tableX,
-      rowY,
-      sectionWidth,
-      sectionHeight,
-      {
-        size: 14,
+      rect(pageMargin, cursorY, itemWidth, headerHeight, colors.header, colors.strongBorder);
+      text("구분", pageMargin, cursorY, itemWidth, headerHeight, {
+        size: 24,
         weight: 900,
-      }
-    );
+        color: colors.headerText,
+      });
 
-    section.rows.forEach(
-      (
-        row,
-        rowIndex
-      ) => {
-        const currentY =
-          rowY +
-          rowIndex *
-            rowHeight;
+      block.forEach((manager, index) => {
+        const x = pageMargin + itemWidth + index * managerWidth;
+        rect(x, cursorY, managerWidth, headerHeight, colors.header, colors.strongBorder);
+        text(manager.manager_name, x, cursorY, managerWidth, headerHeight, {
+          size: 27,
+          minSize: 17,
+          weight: 900,
+          color: colors.headerText,
+          padding: 6,
+        });
+      });
 
+      rect(totalX, cursorY, totalWidth, headerHeight, colors.totalHeader, colors.strongBorder);
+      text("합계금액", totalX, cursorY, totalWidth, headerHeight, {
+        size: 26,
+        weight: 900,
+        color: colors.headerText,
+        padding: 6,
+      });
+      cursorY += headerHeight;
+
+      section.rows.forEach((row) => {
         const rowFill =
           row.emphasizeKind === "rate"
             ? colors.rateRow
@@ -1032,311 +890,81 @@ function drawReportCanvas(
               ? colors.totalRow
               : colors.body;
 
-        if (row.dividerBefore) {
-          context.strokeStyle =
-            colors.divider;
-          context.lineWidth = 2;
-          context.beginPath();
-          context.moveTo(
-            tableX + sectionWidth,
-            currentY
-          );
-          context.lineTo(
-            tableX + tableWidth,
-            currentY
-          );
-          context.stroke();
-        }
-
-        drawRect(
-          tableX +
-            sectionWidth,
-          currentY,
-          itemWidth,
-          rowHeight,
-          rowFill,
-          colors.border
-        );
+        rect(pageMargin, cursorY, itemWidth, rowHeight, rowFill);
 
         if (showVatCaption(row, section)) {
-          drawText(row.label, tableX + sectionWidth, currentY + 2, itemWidth, 17, {
-            size: 12, weight: row.emphasize ? 900 : 700, align: "left", padding: 13,
+          text(row.label, pageMargin + 10, cursorY + 5, itemWidth - 20, 36, {
+            size: 26,
+            minSize: 19,
+            weight: row.emphasize ? 900 : 750,
+            align: "left",
+            padding: 0,
           });
-          drawText("(VAT별도)", tableX + sectionWidth, currentY + 19, itemWidth, 13, {
-            size: 9, weight: 600, color: colors.muted, align: "left", padding: 13,
+          text("(VAT별도)", pageMargin + 10, cursorY + 38, itemWidth - 20, 25, {
+            size: 18,
+            weight: 600,
+            color: colors.muted,
+            align: "left",
+            padding: 0,
           });
         } else {
-          drawText(
-            row.label,
-            tableX + sectionWidth,
-            currentY,
-            itemWidth,
-            rowHeight,
-            {
-              size: 13,
-              weight: row.emphasize ? 900 : 700,
-              align: "left",
-              padding: 13,
-            }
-          );
+          text(row.label, pageMargin + 10, cursorY, itemWidth - 20, rowHeight, {
+            size: 26,
+            minSize: 19,
+            weight: row.emphasize ? 900 : 750,
+            align: "left",
+            padding: 0,
+          });
         }
 
-        let valueX =
-          tableX +
-          sectionWidth +
-          itemWidth;
-
-        for (
-          const manager of
-          managers
-        ) {
-          const pair =
-            getDisplayPair(
-              manager,
-              row,
-              section
-            );
-
-          for (
-            const value of [
-              pair.daily,
-              pair.mtd,
-            ]
-          ) {
-            drawRect(
-              valueX,
-              currentY,
-              valueWidth,
-              rowHeight,
-              rowFill,
-              colors.border
-            );
-
-            drawText(
-              formatValue(
-                value,
-                row.unit
-              ),
-              valueX,
-              currentY,
-              valueWidth,
-              rowHeight,
-              {
-                size: 12,
-                weight:
-                  row.emphasize
-                    ? 900
-                    : 700,
-                align: "right",
-                padding: 11,
-              }
-            );
-
-            valueX +=
-              valueWidth;
-          }
-        }
-
-        const totalPair =
-          getDisplayPair(
-            payload.totals,
+        block.forEach((manager, index) => {
+          const x = pageMargin + itemWidth + index * managerWidth;
+          drawValuePair(
+            getDisplayPair(manager, row, section),
             row,
-            section
+            x,
+            cursorY,
+            managerWidth,
+            false
           );
+        });
 
-        for (
-          const value of [
-            totalPair.daily,
-            totalPair.mtd,
-          ]
-        ) {
-          drawRect(
-            valueX,
-            currentY,
-            valueWidth,
-            rowHeight,
-            row.emphasize
-              ? colors.totalColumnStrong
-              : colors.totalColumn,
-            colors.border
-          );
+        // Always use the original, independent store-wide total.
+        // Never sum visible managers (other employees can be included).
+        drawValuePair(
+          getDisplayPair(payload.totals, row, section),
+          row,
+          totalX,
+          cursorY,
+          totalWidth,
+          true
+        );
 
-          drawText(
-            formatValue(
-              value,
-              row.unit
-            ),
-            valueX,
-            currentY,
-            valueWidth,
-            rowHeight,
-            {
-              size: 12,
-              weight: 900,
-              align: "right",
-              padding: 11,
-            }
-          );
-
-          valueX +=
-            valueWidth;
+        if (row.dividerBefore) {
+          context.strokeStyle = colors.strongBorder;
+          context.lineWidth = 2;
+          context.beginPath();
+          context.moveTo(pageMargin, cursorY);
+          context.lineTo(pageMargin + tableWidth, cursorY);
+          context.stroke();
         }
-      }
-    );
+        cursorY += rowHeight;
+      });
 
-    rowY +=
-      sectionHeight;
-  }
-
-  /*
-   * 최종 경계선 정리
-   *
-   * 같은 위치에 굵은 선을 여러 번 겹쳐 그리지 않고,
-   * 헤더 하단과 각 대분류 경계는 마지막에 한 번만
-   * 표 전체 폭으로 동일한 두께로 그립니다.
-   */
-  const bodyTop =
-    tableY +
-    headerTopHeight +
-    headerBottomHeight;
-
-  const bodyBottom =
-    bodyTop +
-    bodyRowCount *
-      rowHeight;
-
-  const majorLineWidth =
-    1.5;
-
-  /*
-   * '구분' 헤더 아래 경계선 + 모든 대분류 경계선
-   */
-  const majorHorizontalYs:
-    number[] = [
-      bodyTop,
-    ];
-
-  let sectionBoundaryY =
-    bodyTop;
-
-  for (
-    const section of
-    sections
-  ) {
-    sectionBoundaryY +=
-      section.rows.length *
-        rowHeight;
-
-    majorHorizontalYs.push(
-      sectionBoundaryY
-    );
-  }
-
-  context.strokeStyle =
-    colors.sectionDivider;
-  context.lineWidth =
-    majorLineWidth;
-
-  for (
-    const boundaryY of
-    majorHorizontalYs
-  ) {
-    context.beginPath();
-    context.moveTo(
-      tableX,
-      boundaryY
-    );
-    context.lineTo(
-      tableX +
+      context.strokeStyle = colors.strongBorder;
+      context.lineWidth = 1.5;
+      context.strokeRect(
+        pageMargin,
+        cursorY - headerHeight - section.rows.length * rowHeight,
         tableWidth,
-      boundaryY
-    );
-    context.stroke();
-  }
-
-  /*
-   * 좌측 구분 / 항목명 경계
-   */
-  context.lineWidth = 1.2;
-
-  context.beginPath();
-  context.moveTo(
-    tableX +
-      sectionWidth,
-    bodyTop
-  );
-  context.lineTo(
-    tableX +
-      sectionWidth,
-    bodyBottom
-  );
-  context.stroke();
-
-  context.beginPath();
-  context.moveTo(
-    tableX +
-      sectionWidth +
-      itemWidth,
-    tableY
-  );
-  context.lineTo(
-    tableX +
-      sectionWidth +
-      itemWidth,
-    bodyBottom
-  );
-  context.stroke();
-
-  /*
-   * 각 매니저의 당일 + 누적 2열 그룹 경계
-   */
-  let groupBoundaryX =
-    tableX +
-    sectionWidth +
-    itemWidth +
-    valueWidth * 2;
-
-  for (
-    let groupIndex = 0;
-    groupIndex <
-    managers.length;
-    groupIndex += 1
-  ) {
-    context.beginPath();
-    context.moveTo(
-      groupBoundaryX,
-      tableY
-    );
-    context.lineTo(
-      groupBoundaryX,
-      bodyBottom
-    );
-    context.stroke();
-
-    groupBoundaryX +=
-      valueWidth * 2;
-  }
-
-  /*
-   * 표 외곽선도 대분류 경계선과 동일한 두께로 통일
-   */
-  context.strokeStyle =
-    colors.sectionDivider;
-  context.lineWidth =
-    majorLineWidth;
-  context.strokeRect(
-    tableX,
-    tableY,
-    tableWidth,
-    headerTopHeight +
-      headerBottomHeight +
-      bodyRowCount *
-        rowHeight
-  );
+        headerHeight + section.rows.length * rowHeight
+      );
+      cursorY += sectionGap;
+    });
+  });
 
   return canvas;
 }
-
 
 export default function ClosingReportCard({
   reportDate,
@@ -1597,7 +1225,7 @@ export default function ClosingReportCard({
             </h3>
 
             <p className="mt-1 text-[12px] leading-5 text-[#858A92]">
-              마감완료 데이터를 가로형 한 장으로 자동 정리합니다. 금액은 KK 단위이며, 0값은 빈칸으로 표시됩니다.
+              카카오톡 공유용 세로형 한 장으로 생성합니다. 당일·누적을 함께 표시하며, 매니저 6명 초과 시 자동 분할합니다.
             </p>
           </div>
 
@@ -1664,12 +1292,12 @@ export default function ClosingReportCard({
             <img
               src={previewUrl}
               alt={`${reportDate} 원성점 지점 마감보고`}
-              className="block h-auto min-w-[980px] max-w-none lg:min-w-full lg:max-w-full"
+              className="mx-auto block h-auto w-full max-w-[560px]"
             />
           </div>
 
           <p className="mt-3 text-center text-[10px] font-bold text-[#969AA2] sm:text-left">
-            모바일에서는 가로로 스크롤해 확인할 수 있으며, 다운로드 파일은 고해상도 PNG로 저장됩니다.
+            매니저 1명당 1열에 당일·누적을 함께 표시합니다. PNG는 고해상도로 저장되며, 카카오톡에서는 원본 화질로 전송해 주세요.
           </p>
         </div>
       ) : null}
