@@ -85,15 +85,8 @@ begin
     return 0;
   end if;
 
-  -- 현재 달의 첫 정상 시재확정 직전에만 지난달 자료를 정리한다.
-  if exists (
-    select 1 from public.sales_cash_daily
-    where business_date >= v_month_start
-      and business_date < (v_month_start + interval '1 month')::date
-      and status = 'confirmed'
-  ) then
-    return 0;
-  end if;
+  -- 첫 확정에서 보류되더라도 이후 판매시재 확정 시 안전조건을 재검사한다.
+  -- 후속 확정일이 이전 월 시재를 참조하면 아래의 보호 조건에 따라 계속 보류한다.
   if not exists (select 1 from public.sales_cash_daily where business_date < v_month_start) then
     return 0;
   end if;
@@ -174,8 +167,8 @@ begin
   delete from public.sales_cash_entries e using public.sales_cash_daily d
   where e.daily_id=d.id and d.business_date < v_month_start;
 
-  delete from public.sales_cash_audit_logs
-  where business_date < v_month_start and entity_type in ('daily','entry');
+  -- 감사로그 보존: 거래 상세 정리 후에도 변경 이력은 삭제하지 않는다.
+  -- sales_cash_audit_logs.target_id는 외래키가 없으므로 원본 삭제 후에도 이력 보존.
 
   delete from public.sales_cash_daily where business_date < v_month_start;
 
