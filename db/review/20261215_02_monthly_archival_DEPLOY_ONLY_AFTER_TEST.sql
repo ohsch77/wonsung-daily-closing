@@ -602,7 +602,7 @@ begin
 
   return v_daily_id;
 end;
-$function$
+$function$;
 
 
 -- Existing confirm RPC: only atomic archive hook added after validations
@@ -880,7 +880,7 @@ begin
     'updated_following_opening_count', v_updated_following_opening_count
   );
 end;
-$function$
+$function$;
 
 
 -- Existing closing readiness: archived confirmed days exception only
@@ -1155,7 +1155,7 @@ begin
     'missing_items', v_missing_items
   );
 end;
-$function$
+$function$;
 
 
 COMMIT;
