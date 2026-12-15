@@ -362,6 +362,9 @@ export default function CashLedgerWorkspace({
     null
   );
 
+  // 지난 월 상세 정리가 끝난 날짜는 조회 전용으로 유지합니다.
+  const [archivedBefore, setArchivedBefore] = useState<string | null>(null);
+
   const [
     dailyStatus,
     setDailyStatus,
@@ -519,7 +522,8 @@ export default function CashLedgerWorkspace({
 
 
   const cashConfirmed = dailyStatus === "confirmed";
-  const locked = cashConfirmed || !menuEdit.allowWrite;
+  const isArchivedDate = archivedBefore !== null && selectedDate < archivedBefore;
+  const locked = cashConfirmed || isArchivedDate || !menuEdit.allowWrite;
 
 
   const loadDay =
@@ -532,6 +536,15 @@ export default function CashLedgerWorkspace({
         setErrorMessage("");
 
         try {
+          const { data: retentionRow, error: retentionError } =
+            await supabase
+              .from("sales_cash_retention_checkpoint")
+              .select("archived_before")
+              .eq("id", 1)
+              .maybeSingle();
+          if (retentionError) throw retentionError;
+          setArchivedBefore(retentionRow?.archived_before ?? null);
+
           const {
             data: dailyData,
             error: dailyError,
@@ -641,16 +654,26 @@ export default function CashLedgerWorkspace({
                   )
                 : null;
 
-            resolvedOpeningBalance =
-              Number(
-                source?.confirmed_closing_balance ??
-                  0
-              );
-            resolvedOpeningSourceType =
-              "auto";
-            resolvedOpeningSourceDate =
-              source?.business_date ??
-              null;
+            // 지난달 상세가 정리되었다면 월말 보관잔액을
+            // 신규 작성일의 자동 전일이월 기준으로 사용한다.
+            let lastBalance = source?.confirmed_closing_balance ?? null;
+            let lastSourceDate = source?.business_date ?? null;
+            if (lastBalance === null) {
+              const { data: archivedMonth, error: archivedError } = await supabase
+                .from("sales_cash_monthly_balances")
+                .select("closing_balance,last_confirmed_date")
+                .lt("month_start", businessDate.slice(0, 7) + "-01")
+                .order("month_start", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (archivedError) throw archivedError;
+              lastBalance = archivedMonth?.closing_balance ?? 0;
+              lastSourceDate = archivedMonth?.last_confirmed_date ?? null;
+            }
+
+            resolvedOpeningBalance = Number(lastBalance);
+            resolvedOpeningSourceType = "auto";
+            resolvedOpeningSourceDate = lastSourceDate;
           }
           else if (
             daily?.opening_source_daily_id
@@ -1267,10 +1290,13 @@ export default function CashLedgerWorkspace({
     expectedCashBalance >= 0 &&
     !dirty &&
     dailyStatus !== "confirmed" &&
+    !isArchivedDate &&
     menuEdit.allowWrite;
 
   const confirmGuide =
-    !dailyId
+    isArchivedDate
+      ? "월별 상세자료 정리가 완료된 날짜입니다. 판매시재는 조회 전용이며, 마감보고 재마감 시 저장된 확정일 기록으로 검증합니다."
+      : !dailyId
       ? "판매시재를 먼저 저장해주세요."
       : dirty
         ? "변경내용을 저장한 뒤 확정할 수 있습니다."
@@ -1581,15 +1607,9 @@ export default function CashLedgerWorkspace({
           cashCollection
         );
 
-      if (
-        collectionAmount ===
-        null
-      ) {
-        setErrorMessage(
-          "당일 현금수금은 반드시 입력해주세요. 현금수금이 없으면 0을 입력합니다."
-        );
-        return;
-      }
+      // 현금수금 미입력(null)은 중간저장 가능.
+      // 명시적 0원 입력과 구분하여 DB로 전달합니다.
+      // 현금수금 필수조건은 시재 확정(confirmReady)에서 그대로 유지합니다.
 
       const refillAmount =
         parseAmount(

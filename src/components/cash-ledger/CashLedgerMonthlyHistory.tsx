@@ -88,6 +88,13 @@ type EntryRow = {
 };
 
 
+type ArchivedMonthBalance = {
+  month_start: string;
+  opening_balance: number;
+  closing_balance: number;
+  last_confirmed_date: string;
+};
+
 type MonthlyLedgerRow = {
   daily: DailyRow;
   entries: EntryRow[];
@@ -473,6 +480,9 @@ export default function CashLedgerMonthlyHistory({
     []
   );
 
+  const [archivedMonth, setArchivedMonth] =
+    useState<ArchivedMonthBalance | null>(null);
+
   const [
     expandedDailyId,
     setExpandedDailyId,
@@ -510,12 +520,32 @@ export default function CashLedgerMonthlyHistory({
         setLoading(true);
         setErrorMessage("");
         setExpandedDailyId(null);
+        setArchivedMonth(null);
 
         try {
           const range =
             getMonthRange(
               selectedMonth
             );
+
+          // 이미 월별 정리가 완료된 달은 보존된 이월잔액만 표시한다.
+          // 정리 전 월은 아래 기존 일별/상세 조회 로직을 그대로 유지한다.
+          const { data: preservedMonth, error: preservedError } =
+            await supabase
+              .from("sales_cash_monthly_balances")
+              .select("month_start,opening_balance,closing_balance,last_confirmed_date")
+              .eq("month_start", range.start)
+              .maybeSingle();
+
+          if (preservedError) {
+            throw preservedError;
+          }
+
+          if (preservedMonth) {
+            setArchivedMonth(preservedMonth as ArchivedMonthBalance);
+            setRows([]);
+            return;
+          }
 
           const {
             data: dailyData,
@@ -677,6 +707,7 @@ export default function CashLedgerMonthlyHistory({
             getErrorMessage(error)
           );
           setRows([]);
+          setArchivedMonth(null);
         }
         finally {
           setLoading(false);
@@ -1106,6 +1137,33 @@ export default function CashLedgerMonthlyHistory({
         </section>
       )}
 
+      {archivedMonth && !loading ? (
+        <section className="rounded-[22px] border border-[#E5E7EA] bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="text-[15px] font-black text-[#25282D]">
+            {selectedMonth} 이월금액 보관 내역
+          </h2>
+          <p className="mt-2 text-[11px] font-bold leading-5 text-[#777C84]">
+            상세자료 정리가 완료된 월입니다. 월초/월말 잔액은 보존하고, 일별 상세자료는 표시하지 않습니다.
+          </p>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-[16px] border border-[#E5E7EA] bg-[#F8F9FA] p-5">
+              <p className="text-[11px] font-bold text-[#777C84]">월초 이월금액</p>
+              <p className="mt-3 text-[23px] font-black text-[#34383E]">
+                {formatWon(Number(archivedMonth.opening_balance))}
+              </p>
+            </div>
+            <div className="rounded-[16px] border border-[#D6E9DC] bg-[#F5FBF7] p-5">
+              <p className="text-[11px] font-bold text-[#287348]">월말 기준 확정 잔액</p>
+              <p className="mt-3 text-[23px] font-black text-[#174F34]">
+                {formatWon(Number(archivedMonth.closing_balance))}
+              </p>
+              <p className="mt-2 text-[10px] font-bold text-[#777C84]">
+                마지막 확정일: {archivedMonth.last_confirmed_date}
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : (
       <section className="overflow-hidden rounded-[22px] border border-[#E5E7EA] bg-white shadow-sm">
         <div className="flex flex-col gap-2 border-b border-[#ECEEF1] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>
@@ -1590,6 +1648,7 @@ export default function CashLedgerMonthlyHistory({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }
