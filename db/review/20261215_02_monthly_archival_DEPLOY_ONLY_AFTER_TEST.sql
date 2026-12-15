@@ -185,6 +185,25 @@ $function$;
 REVOKE ALL ON FUNCTION public.archive_sales_cash_before_month(date,text)
 FROM PUBLIC, anon, authenticated;
 
+-- 기존 확정 함수 소유자만 내부 정리 함수를 호출할 수 있도록 부여한다.
+-- API 권한 역할이 소유자라면 잘못된 구성으로 간주하고 전체 적용을 중단한다.
+DO $owner_guard$
+DECLARE
+  v_confirm_owner name;
+BEGIN
+  SELECT pg_get_userbyid(p.proowner) INTO v_confirm_owner
+  FROM pg_proc p
+  WHERE p.oid='public.confirm_sales_cash_ledger(date,text)'::regprocedure;
+  IF v_confirm_owner IS NULL OR v_confirm_owner IN ('anon','authenticated','authenticator') THEN
+    RAISE EXCEPTION '판매시재 확정 함수 소유자가 안전한 서버 역할이 아닙니다.';
+  END IF;
+  EXECUTE format(
+    'GRANT EXECUTE ON FUNCTION public.archive_sales_cash_before_month(date,text) TO %I',
+    v_confirm_owner
+  );
+END;
+$owner_guard$;
+
 
 -- Existing day input RPC: modified only partial-save and archived-month carryover guard
 
