@@ -91,10 +91,13 @@ begin
     return 0;
   end if;
 
-  -- 수정중/미확정인 과거 일자의 상세를 안전하게 보호한다.
+  -- 이전 월의 단순 중간저장(draft)은 거래 상세 정리 대상에 포함한다.
+  -- 수정모드(editing) 및 알 수 없는 상태는 확정 이력 보호를 위해 정리 보류.
   if exists (
     select 1 from public.sales_cash_daily
-    where business_date < v_month_start and status <> 'confirmed'
+    where business_date < v_month_start
+      and status is distinct from 'confirmed'
+      and status is distinct from 'draft'
   ) then
     return 0;
   end if;
@@ -113,10 +116,13 @@ begin
     select distinct date_trunc('month',business_date)::date
     from public.sales_cash_daily where business_date < v_month_start order by 1
   loop
+    -- 월초 이월은 해당 월의 실제 첫 확정일을 기준으로 보존한다.
+    -- 미확정 초안의 임시 이월금액은 월초 잔액으로 사용하지 않는다.
     select opening_balance into v_first_opening
     from public.sales_cash_daily
     where business_date >= v_one_month
       and business_date < (v_one_month + interval '1 month')::date
+      and status = 'confirmed'
     order by business_date asc limit 1;
 
     select confirmed_closing_balance, business_date
@@ -127,7 +133,12 @@ begin
       and status='confirmed'
     order by business_date desc limit 1;
 
-    if v_last_date is null or v_last_closing is null then
+    -- 해당 월에 draft만 존재하면 월별 확정 잔액을 만들지 않고 초안만 정리한다.
+    -- 월별 실제 확정일은 있으나 확정 잔액이 없으면 그대로 오류 처리한다.
+    if v_last_date is null then
+      continue;
+    end if;
+    if v_last_closing is null or v_first_opening is null then
       raise exception '확정 잔액이 누락된 월의 자료를 정리할 수 없습니다: %',v_one_month;
     end if;
 
