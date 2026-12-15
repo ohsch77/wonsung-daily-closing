@@ -73,6 +73,12 @@ begin
   v_month_start := date_trunc('month', p_business_date)::date;
   perform pg_advisory_xact_lock(hashtext('sales_cash_archive:' || v_month_start::text)::bigint);
 
+  -- 정리 대상 행을 잠가 확인 중에 다른 사용자가 수정모드로 전환하지 못하도록 한다.
+  perform 1 from public.sales_cash_daily
+    where business_date < v_month_start
+    order by business_date
+    for update;
+
   select archived_before into v_archived_before
   from public.sales_cash_retention_checkpoint where id=1 for update;
   if v_archived_before is not null and v_archived_before >= v_month_start then
