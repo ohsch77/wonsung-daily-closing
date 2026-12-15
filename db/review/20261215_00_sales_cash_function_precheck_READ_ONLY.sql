@@ -11,10 +11,10 @@ WITH expected(signature, expected_md5) AS (
 SELECT e.signature,
        e.expected_md5,
        CASE WHEN to_regprocedure(e.signature) IS NULL THEN NULL
-            ELSE md5(btrim(regexp_replace(pg_get_functiondef(to_regprocedure(e.signature)), '\\s+', ' ', 'g')))
+            ELSE md5(btrim(regexp_replace(pg_get_functiondef(to_regprocedure(e.signature)), '\s+', ' ', 'g')))
        END AS current_md5,
        CASE WHEN to_regprocedure(e.signature) IS NULL THEN 'MISSING'
-            WHEN md5(btrim(regexp_replace(pg_get_functiondef(to_regprocedure(e.signature)), '\\s+', ' ', 'g'))) = e.expected_md5
+            WHEN md5(btrim(regexp_replace(pg_get_functiondef(to_regprocedure(e.signature)), '\s+', ' ', 'g'))) = e.expected_md5
               THEN 'MATCH'
             ELSE 'CHANGED'
        END AS check_result
