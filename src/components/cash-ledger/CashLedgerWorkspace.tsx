@@ -1581,15 +1581,9 @@ export default function CashLedgerWorkspace({
           cashCollection
         );
 
-      if (
-        collectionAmount ===
-        null
-      ) {
-        setErrorMessage(
-          "당일 현금수금은 반드시 입력해주세요. 현금수금이 없으면 0을 입력합니다."
-        );
-        return;
-      }
+      // 현금수금 미입력(null)은 중간저장 가능.
+      // 명시적 0원 입력과 구분하여 DB로 전달합니다.
+      // 현금수금 필수조건은 시재 확정(confirmReady)에서 그대로 유지합니다.
 
       const refillAmount =
         parseAmount(
