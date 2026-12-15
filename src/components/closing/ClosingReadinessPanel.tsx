@@ -45,6 +45,11 @@ export type ClosingReadiness = {
     draft_count: number;
     missing: string[];
   };
+  cash?: {
+    ready: boolean;
+    status: string | null;
+    confirmed_closing_balance?: number | null;
+  };
 };
 
 
@@ -495,13 +500,20 @@ export default function ClosingReadinessPanel({
               confirmed_at?: string | null;
             } | null;
 
+          // 실제 확정내역이 삭제·보관된 날짜만 DB 판정을 신뢰한다.
+          // 미입력/미확정 일자에는 예외를 적용하지 않는다.
+          const archivedConfirmed =
+            cashRow === null &&
+            base.cash?.status === "archived_confirmed" &&
+            base.cash.ready === true;
+
           const cashStatus =
             cashRow?.status ??
-            null;
+            (archivedConfirmed ? "archived_confirmed" : null);
 
           const cashReady =
-            cashStatus ===
-            "confirmed";
+            cashStatus === "confirmed" ||
+            archivedConfirmed;
 
           const effectiveCanClose =
             closingRequired &&
