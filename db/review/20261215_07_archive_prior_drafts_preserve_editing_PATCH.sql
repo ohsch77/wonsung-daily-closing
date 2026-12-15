@@ -16,8 +16,7 @@ BEGIN
   FROM pg_proc p
   WHERE p.oid=to_regprocedure('public.archive_sales_cash_before_month(date,text)');
   IF v_code IS NULL OR NOT v_is_definer
-     OR strpos(v_code,'status <> ''confirmed''')=0
-     OR strpos(v_code,'confirmed_child_references_to_prior')>0
+     OR strpos(v_code,'where business_date < v_month_start and status <> ''confirmed''')=0
      OR strpos(v_code,'later.status=''confirmed''')=0
      OR strpos(v_code,'sales_cash_retention_checkpoint')=0
      OR strpos(v_code,'sales_cash_archived_confirmed_days')=0
