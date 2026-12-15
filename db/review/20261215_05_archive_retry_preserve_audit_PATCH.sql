@@ -22,6 +22,7 @@ BEGIN
      OR strpos(v_normalized, 'delete from public.sales_cash_entries')=0
      OR strpos(v_normalized, 'delete from public.sales_cash_daily')=0
      OR strpos(v_normalized, 'sales_cash_retention_checkpoint')=0
+     OR strpos(v_normalized, 'where business_date >= v_month_start and business_date < (v_month_start + interval ''1 month'')::date and status = ''confirmed''')=0
      OR strpos(v_normalized, 'sales_cash_archived_confirmed_days')=0 THEN
     RAISE EXCEPTION '현재 DB 함수가 검토한 원본과 달라 수정 중단.';
   END IF;
