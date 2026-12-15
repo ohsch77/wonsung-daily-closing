@@ -8,7 +8,7 @@ WITH function_definitions AS (
     FROM pg_proc fn JOIN pg_namespace ns ON ns.oid = fn.pronamespace
    WHERE ns.nspname = 'public'
      AND (fn.proname LIKE '%sales_cash%'
-       OR fn.proname IN ('get_closing_readiness', 'close_daily_closing',
+       OR fn.proname IN ('get_closing_readiness', 'close_daily_closing', 'assert_closing_ready',
                         'get_daily_closing_state',
                         'guard_confirmed_sales_cash_daily_mutation',
                         'guard_confirmed_sales_cash_entry_mutation'))
