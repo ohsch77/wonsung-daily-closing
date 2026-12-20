@@ -546,14 +546,18 @@ function drawReportCanvas(
 
   const logicalWidth = 1120;
   const pageMargin = 30;
+  // The heading is kept clear of smartphone image-viewer overlays.
+  const topSafeMargin = 92;
   const tableWidth = logicalWidth - pageMargin * 2;
-  const itemWidth = 190;
-  const totalWidth = 150;
+  const itemWidth = 166;
+  const periodWidth = 80;
+  const totalWidth = 145;
   const headerHeight = 55;
   const sectionTitleHeight = 53;
-  const rowHeight = 70;
-  const sectionGap = 18;
-  const titleHeight = 112;
+  // 105px per item = 52.5px for each daily / monthly value.
+  const rowHeight = 105;
+  const sectionGap = 28;
+  const titleHeight = 128;
   const blockLabelHeight = managerBlocks.length > 1 ? 64 : 0;
   const footerHeight = 25;
   const fontFamily =
@@ -563,15 +567,15 @@ function drawReportCanvas(
     page: "#FFFFFF",
     title: "#20242A",
     lgRed: "#A50034",
-    header: "#3E444B",
+    header: "#234A68",
     headerText: "#FFFFFF",
     border: "#BFC5CC",
     strongBorder: "#828A93",
     body: "#FFFFFF",
-    totalRow: "#F6EFE6",
-    rateRow: "#EEF4F8",
-    totalColumn: "#FFF0DA",
-    totalColumnStrong: "#FBE7C8",
+    totalRow: "#FFF6E8",
+    rateRow: "#FFFFFF",
+    totalColumn: "#FFF8EC",
+    totalColumnStrong: "#FFF0DA",
     text: "#252A31",
     muted: "#69717A",
     totalHeader: "#C97820",
@@ -589,7 +593,7 @@ function drawReportCanvas(
 
   // Keep the canvas dimension safe as the manager/category list grows.
   const logicalHeight =
-    pageMargin +
+    topSafeMargin +
     titleHeight +
     managerBlocks.length * (blockLabelHeight + sectionsHeight) +
     footerHeight +
@@ -699,50 +703,43 @@ function drawReportCanvas(
           : colors.body;
     rect(x, y, width, rowHeight, fill);
 
+    // The daily/monthly label is drawn once in the adjacent period column.
+    // Keep every value and formatting rule exactly as before.
     const values = [pair.daily, pair.mtd];
-    const prefixes = ["당", "누"];
-    const lineHeight = rowHeight / 2;
-
+    const halfHeight = rowHeight / 2;
     values.forEach((value, index) => {
       const displayed = formatValue(value, row.unit);
-
-      // Preserve the existing convention: a zero is an empty cell value.
+      // Existing rule: a zero value remains a blank cell.
       if (!displayed) return;
 
-      const lineY = y + index * lineHeight;
-      const prefixWidth = 32;
-      text(prefixes[index], x + 4, lineY, prefixWidth, lineHeight, {
-        size: 18,
-        minSize: 16,
-        weight: 700,
-        color: isTotal ? colors.text : colors.muted,
-        align: "center",
-        padding: 1,
+      text(displayed, x, y + index * halfHeight, width, halfHeight, {
+        size: isTotal ? 24 : 23,
+        minSize: 15,
+        weight: isTotal || row.emphasize ? 900 : 750,
+        align: "right",
+        padding: 10,
       });
-      text(
-        displayed,
-        x + prefixWidth,
-        lineY,
-        width - prefixWidth - 4,
-        lineHeight,
-        {
-          size: (isTotal ? 26 : 25) * 0.8,
-          minSize: 15,
-          weight: isTotal || row.emphasize ? 900 : 750,
-          align: "right",
-          padding: 7,
-        }
-      );
     });
+  };
+
+  // A single continuous line splits daily/monthly values within each item.
+  // A stronger divider separates different items, including review items.
+  const drawHorizontalRule = (y: number, x: number, width: number, color: string, thickness: number) => {
+    context.beginPath();
+    context.strokeStyle = color;
+    context.lineWidth = thickness;
+    context.moveTo(x, y);
+    context.lineTo(x + width, y);
+    context.stroke();
   };
 
   // No separate KPI summary: the image starts with the report itself.
   context.fillStyle = colors.lgRed;
-  context.fillRect(pageMargin, pageMargin + 6, 7, 65);
+  context.fillRect(pageMargin, topSafeMargin + 6, 7, 65);
   text(
     "원성점 지점 마감보고",
     pageMargin + 23,
-    pageMargin,
+    topSafeMargin,
     680,
     53,
     {
@@ -756,7 +753,7 @@ function drawReportCanvas(
   text(
     getDateTitle(payload.report_date),
     pageMargin + 23,
-    pageMargin + 54,
+    topSafeMargin + 54,
     570,
     34,
     {
@@ -770,7 +767,7 @@ function drawReportCanvas(
   text(
     "단위 : KK, 건, %",
     logicalWidth - pageMargin - 230,
-    pageMargin + 60,
+    topSafeMargin + 60,
     230,
     29,
     {
@@ -782,7 +779,7 @@ function drawReportCanvas(
     }
   );
 
-  let cursorY = pageMargin + titleHeight;
+  let cursorY = topSafeMargin + titleHeight;
 
   managerBlocks.forEach((block, blockIndex) => {
     if (blockLabelHeight > 0) {
@@ -821,10 +818,12 @@ function drawReportCanvas(
 
     const managerWidth =
       block.length > 0
-        ? (tableWidth - itemWidth - totalWidth) / block.length
+        ? (tableWidth - itemWidth - periodWidth - totalWidth) / block.length
         : 0;
+    const periodX = pageMargin + itemWidth;
+    const managerStartX = periodX + periodWidth;
     const totalX =
-      pageMargin + itemWidth + managerWidth * block.length;
+      managerStartX + managerWidth * block.length;
 
     sections.forEach((section) => {
       // Category headers/rows come directly from the configured sections.
@@ -854,15 +853,15 @@ function drawReportCanvas(
       );
       cursorY += sectionTitleHeight;
 
-      rect(pageMargin, cursorY, itemWidth, headerHeight, colors.header, colors.strongBorder);
-      text("구분", pageMargin, cursorY, itemWidth, headerHeight, {
+      rect(pageMargin, cursorY, itemWidth + periodWidth, headerHeight, colors.header, colors.strongBorder);
+      text("구분", pageMargin, cursorY, itemWidth + periodWidth, headerHeight, {
         size: 24,
         weight: 900,
         color: colors.headerText,
       });
 
       block.forEach((manager, index) => {
-        const x = pageMargin + itemWidth + index * managerWidth;
+        const x = managerStartX + index * managerWidth;
         rect(x, cursorY, managerWidth, headerHeight, colors.header, colors.strongBorder);
         text(manager.manager_name, x, cursorY, managerWidth, headerHeight, {
           size: 27,
@@ -893,14 +892,14 @@ function drawReportCanvas(
         rect(pageMargin, cursorY, itemWidth, rowHeight, rowFill);
 
         if (showVatCaption(row, section)) {
-          text(row.label, pageMargin + 10, cursorY + 5, itemWidth - 20, 36, {
+          text(row.label, pageMargin + 10, cursorY + 19, itemWidth - 20, 36, {
             size: 26,
             minSize: 19,
             weight: row.emphasize ? 900 : 750,
             align: "left",
             padding: 0,
           });
-          text("(VAT별도)", pageMargin + 10, cursorY + 38, itemWidth - 20, 25, {
+          text("(VAT별도)", pageMargin + 10, cursorY + 55, itemWidth - 20, 27, {
             size: 18,
             weight: 600,
             color: colors.muted,
@@ -917,8 +916,17 @@ function drawReportCanvas(
           });
         }
 
+        // The period labels remain visible even if every value is blank.
+        rect(periodX, cursorY, periodWidth, rowHeight, rowFill);
+        text("당일", periodX, cursorY, periodWidth, rowHeight / 2, {
+          size: 23, minSize: 20, weight: 800, color: colors.text, padding: 4,
+        });
+        text("누적", periodX, cursorY + rowHeight / 2, periodWidth, rowHeight / 2, {
+          size: 23, minSize: 20, weight: 800, color: colors.muted, padding: 4,
+        });
+
         block.forEach((manager, index) => {
-          const x = pageMargin + itemWidth + index * managerWidth;
+          const x = managerStartX + index * managerWidth;
           drawValuePair(
             getDisplayPair(manager, row, section),
             row,
@@ -940,13 +948,33 @@ function drawReportCanvas(
           true
         );
 
-        if (row.dividerBefore) {
-          context.strokeStyle = colors.strongBorder;
-          context.lineWidth = 2;
-          context.beginPath();
-          context.moveTo(pageMargin, cursorY);
-          context.lineTo(pageMargin + tableWidth, cursorY);
-          context.stroke();
+        // Split daily and monthly across the entire data area, but do
+        // not bisect the item name, which deliberately spans both lines.
+        drawHorizontalRule(
+          cursorY + rowHeight / 2,
+          periodX,
+          tableWidth - itemWidth,
+          "#C9D0D7",
+          1.25
+        );
+
+        // A separate stronger rule makes the next item unmistakable.
+        drawHorizontalRule(
+          cursorY + rowHeight,
+          pageMargin,
+          tableWidth,
+          colors.strongBorder,
+          2
+        );
+
+        if (row.dividerBefore || row.emphasize) {
+          drawHorizontalRule(
+            cursorY,
+            pageMargin,
+            tableWidth,
+            colors.strongBorder,
+            3
+          );
         }
         cursorY += rowHeight;
       });
