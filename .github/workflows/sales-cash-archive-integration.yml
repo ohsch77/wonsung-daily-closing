@@ -1,0 +1,53 @@
+name: Isolated sales cash monthly archive integration
+
+on:
+  push:
+    branches:
+      - review/sales-cash-safe-preflight-20261215
+    paths:
+      - .github/workflows/sales-cash-archive-integration.yml
+      - tests/sales-cash-archive-integration/**
+      - db/review/20261215_02_monthly_archival_DEPLOY_ONLY_AFTER_TEST.sql
+      - db/review/20261215_07_archive_prior_drafts_preserve_editing_PATCH.sql
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-isolated-integration:
+    name: Real PostgreSQL archive / reclose / rollback (no production)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cash_ledger_integration_only
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: isolated_test_password
+      PGDATABASE: cash_ledger_integration_only
+    steps:
+      - name: Checkout review branch
+        uses: actions/checkout@v4
+      - name: Build real archive and confirmation RPC definitions
+        run: python3 tests/sales-cash-archive-integration/install_current_functions.py > /tmp/live_functions.sql
+      - name: Install isolated schema with original protection triggers
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sales-cash-archive-integration/01_schema_fixture.sql
+      - name: Install real archive, save, confirm and readiness functions
+        run: psql -X -v ON_ERROR_STOP=1 -f /tmp/live_functions.sql
+      - name: Install historical closing functions
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sales-cash-archive-integration/02_closing_fixture.sql
+      - name: Run real PostgreSQL month rollover, historical reclose and rollback
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/sales-cash-archive-integration/03_actual_execution_tests.sql
