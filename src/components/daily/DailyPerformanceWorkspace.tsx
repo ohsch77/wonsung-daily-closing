@@ -843,7 +843,7 @@ export default function DailyPerformanceWorkspace({
           .select("metric_id,value")
           .eq("report_id", report.id),
         supabase.from("metrics")
-          .select("id,category_id,is_active,aggregation_type"),
+          .select("id,category_id,is_active,aggregation_type,is_manual_input"),
         supabase.from("metric_categories")
           .select("id,is_active"),
       ]);
@@ -865,6 +865,7 @@ export default function DailyPerformanceWorkspace({
         (configuredMetricsResult.data ?? [])
           .filter((metric) =>
             metric.is_active !== false &&
+            metric.is_manual_input !== false &&
             metric.aggregation_type !== "rate" &&
             activeCategoryIds.has(String(metric.category_id))
           )

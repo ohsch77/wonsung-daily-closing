@@ -264,6 +264,7 @@ function toMetricRows(
         isActive:
           row.is_active !==
           false,
+        isManualInput: aggregationType !== "rate",
         isCustom:
           row.is_custom ===
           true,
@@ -365,7 +366,7 @@ export default async function AdminPage() {
         )
       ),
       // VAT preference is a new additive column. Do not modify existing admin RPCs.
-      supabase.from("metrics").select("id,vat_excluded"),
+      supabase.from("metrics").select("id,vat_excluded,is_manual_input"),
     ]);
 
   if (
@@ -427,9 +428,13 @@ export default async function AdminPage() {
   const vatByMetricId = new Map(
     (metricVatResult.data ?? []).map((row) => [row.id, row.vat_excluded === true])
   );
+  const manualByMetricId = new Map(
+    (metricVatResult.data ?? []).map((row) => [row.id, row.is_manual_input !== false])
+  );
   const metrics = toMetricRows(payload.metrics).map((metric) => ({
     ...metric,
     vatExcluded: metric.unit === "amount" && vatByMetricId.get(metric.id) === true,
+    isManualInput: metric.aggregationType !== "rate" && manualByMetricId.get(metric.id) !== false,
   }));
 
 
