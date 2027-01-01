@@ -68,6 +68,7 @@ export type DailyMetricSettingsRow = {
     | null;
   displayOrder: number;
   isActive: boolean;
+  isManualInput: boolean;
   isCustom: boolean;
   hasHistory: boolean;
   isFormulaSource: boolean;
@@ -234,6 +235,7 @@ function sameMetric(
       b.denominatorMetricId &&
     a.displayOrder ===
       b.displayOrder &&
+    a.isManualInput === b.isManualInput &&
     a.isActive ===
       b.isActive
   );
@@ -438,6 +440,11 @@ function normalizeMetric(
     isActive:
       row.is_active !==
       false,
+    isManualInput:
+      aggregationType !== "rate" &&
+      (typeof row.is_manual_input === "boolean"
+        ? row.is_manual_input
+        : fallback.isManualInput),
     isCustom:
       typeof row.is_custom ===
       "boolean"
@@ -1135,6 +1142,7 @@ export default function DailyMetricSettingsPanel({
             aggregationType,
             unit: "percent",
             vatExcluded: false,
+            isManualInput: false,
             effectSign: 1,
             numeratorMetricId:
               null,
@@ -1149,6 +1157,7 @@ export default function DailyMetricSettingsPanel({
                 ? "count"
                 : currentMetric?.unit ??
                   "count",
+            isManualInput: true,
             numeratorMetricId:
               null,
             denominatorMetricId:
@@ -1776,8 +1785,9 @@ export default function DailyMetricSettingsPanel({
         error,
       } =
         await supabase.rpc(
-          "admin_update_metric_with_vat_v1",
+          "admin_update_metric_with_manual_input_v1",
           {
+            p_is_manual_input: row.aggregationType !== "rate" && row.isManualInput,
             p_vat_excluded: row.unit === "amount" && row.vatExcluded,
             p_metric_id:
               row.id,
@@ -2084,6 +2094,7 @@ export default function DailyMetricSettingsPanel({
             unit:
               draft.unit,
             vatExcluded: draft.unit === "amount" && draft.vatExcluded,
+            isManualInput: true,
             effectSign:
               draft.effectSign,
             aggregationType:
@@ -2296,6 +2307,7 @@ export default function DailyMetricSettingsPanel({
             unit:
               "percent",
             vatExcluded: false,
+            isManualInput: false,
             effectSign: 1,
             aggregationType:
               "rate",
@@ -2900,13 +2912,13 @@ export default function DailyMetricSettingsPanel({
                     <div className="mb-3 flex items-center justify-between rounded-[12px] border border-[#E5E7EA] bg-[#F7F8FA] px-3.5 py-2.5">
                       <div className="flex items-center gap-2">
                         <span className="inline-flex rounded-full border border-[#D8DBE0] bg-white px-2.5 py-1 text-[9px] font-black text-[#555A62]">항목 목록</span>
-                        <span className="text-[10px] font-bold text-[#8B9098]">이 분류에 포함된 실제 일실적 입력항목입니다.</span>
+                        <span className="text-[10px] font-bold text-[#8B9098]">마감보고 표시항목이며 일실적 수기입력 여부는 별도로 관리합니다.</span>
                       </div>
                       <span className="text-[10px] font-black text-[#777C84]">표시 {categoryMetrics.length}개</span>
                     </div>
 
                     <div className="overflow-x-auto rounded-[12px] border border-[#E5E7EA]">
-                      <table className="w-full min-w-[1212px] table-fixed bg-white">
+                      <table className="w-full min-w-[1322px] table-fixed bg-white">
                         <thead className="bg-[#FAFAFB]">
                           <tr className="text-left text-[9px] font-black text-[#8B9098]">
                             <th className="w-[185px] px-2 py-2">
@@ -2925,7 +2937,8 @@ export default function DailyMetricSettingsPanel({
                             <th className="w-[85px] px-2 py-2">
                               순서
                             </th>
-                            <th className="w-[110px] px-2 py-2">
+                            <th className="w-[110px] px-2 py-2">일실적 입력</th>
+                             <th className="w-[110px] px-2 py-2">
                               사용여부
                             </th>
                             <th className="px-2 py-2">
@@ -3175,6 +3188,19 @@ export default function DailyMetricSettingsPanel({
                                     </td>
 
                                     <td className="px-2 py-2">
+                                       <select
+                                         aria-label={`${metric.name} 일실적 수기입력 여부`}
+                                         title="입력 제외 시 일실적 입력 및 저장 대상에서 제외합니다. 자동 집계는 연결된 원본 데이터만 사용합니다."
+                                         value={metric.isManualInput ? "manual" : "automatic"}
+                                         onChange={(event) => updateMetric(metric.id, { isManualInput: event.target.value === "manual" })}
+                                         disabled={saving}
+                                         className="h-9 w-full rounded-[9px] border border-[#DDE0E5] bg-white px-2 text-[11px] font-black text-[#2D3035] outline-none disabled:bg-[#F5F6F7]"
+                                       >
+                                         <option value="manual">수기입력</option>
+                                         <option value="automatic">입력 제외</option>
+                                       </select>
+                                     </td>
+                                     <td className="px-2 py-2">
                                       <select
                                         value={
                                           metric.isActive
