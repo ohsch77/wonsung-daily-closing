@@ -241,7 +241,8 @@ export function normalizeMetricRows(
         const row =
           source as UnknownRow;
 
-        if (!isActive(row)) {
+        // A report item may be visible without requiring manual daily entry.
+        if (!isActive(row) || row.is_manual_input === false || row.aggregation_type === "rate") {
           return null;
         }
 
