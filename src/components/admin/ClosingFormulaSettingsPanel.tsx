@@ -247,7 +247,7 @@ export default function ClosingFormulaSettingsPanel() {
                     {available.map((metric) => <option key={metric.id} value={metric.id}>{metric.name} ({metric.unit === "amount" ? "금액" : metric.unit === "count" ? "수량" : "%"})</option>)}
                   </select>
                   <button type="button" className="rounded-lg border px-2 py-2 text-[11px]" disabled={terms.length<=2}
-                    onClick={() => setTerms((current) => current.filter((_,i) => i!==index))}>삭제</button>
+                    onClick={() => setTerms((current) => current.filter((_,i) => i!==index).map((item,i) => i===0 ? {...item,op:"+" as const} : item))}>삭제</button>
                 </div>
               ))}
               <button type="button" disabled={terms.length>=8} onClick={() => setTerms((current) => [...current,{metricId:"",op:"+"}])}
