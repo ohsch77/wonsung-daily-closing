@@ -388,7 +388,7 @@ export async function configureClosingCard<P extends PayloadShape>(
       if (section.rows[existing].formula) {
         throw new Error(`같은 이름의 계산행이 중복되었습니다: ${rule.name}`);
       }
-      if (section.rows[existing].emphasizeKind !== "total") {
+      if (section.rows[existing].emphasizeKind !== "total" && section.rows[existing].emphasizeKind !== "rate") {
         throw new Error(`계산행 이름이 기존 입력 항목과 중복됩니다: ${rule.name}`);
       }
       section.rows[existing] = computed;
