@@ -294,7 +294,20 @@ export async function configureClosingCard<P extends PayloadShape>(
           (metricAliases(row.label).includes(keyOf(metric.name)) ||
             reportSourcePath(category, metric) === row.path)
         );
-        if (!explicitlyConfigured) rows.push(row);
+        if (!explicitlyConfigured) {
+          // Keep the precomputed subscription total and its VAT display in
+          // sync with the two configured source rows, without altering the RPC.
+          if (row.path === "subscription.general.total") {
+            const sales = rows.find((item) => item.path === "subscription.general.sales");
+            const cancel = rows.find((item) => item.path === "subscription.general.cancel");
+            rows.push({
+              ...row,
+              vatExcluded: Boolean(sales?.vatExcluded && cancel?.vatExcluded),
+            });
+          } else {
+            rows.push(row);
+          }
+        }
       }
     }
 
