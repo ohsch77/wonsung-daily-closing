@@ -235,6 +235,23 @@ export async function configureClosingCard<P extends PayloadShape>(
     .filter((metric) => metric.is_active !== false && activeCategoryIds.has(metric.category_id))
     .sort(sortByConfiguredOrder);
 
+  // Resolve display settings as of report date, preserving finalized history.
+  const displayHistoryResult = await supabase.from("metric_display_versions")
+    .select("metric_id,effective_from,display_unit,vat_excluded")
+    .lte("effective_from",payload.report_date)
+    .order("effective_from",{ascending:false});
+  if(displayHistoryResult.error) throw displayHistoryResult.error;
+  const historyByMetric = new Map<string,{display_unit:string|null;vat_excluded:boolean}>();
+  for(const entry of displayHistoryResult.data ?? []){
+    if(!historyByMetric.has(entry.metric_id)) historyByMetric.set(entry.metric_id,{
+      display_unit:entry.display_unit,vat_excluded:entry.vat_excluded,
+    });
+  }
+  const displayFor = (metric: MetricRow) => historyByMetric.get(metric.id) ?? {
+    display_unit: metric.display_unit ?? null,
+    vat_excluded: metric.vat_excluded === true,
+  };
+
   if (!activeCategories.length || !activeMetrics.length) {
     throw new Error("설정에 사용중인 일실적 분류 또는 항목이 없습니다.");
   }
@@ -271,10 +288,10 @@ export async function configureClosingCard<P extends PayloadShape>(
           label: metric.name,
           metricId: metric.id,
           displayOrder: metric.display_order ?? undefined,
-          displayUnit: metric.display_unit,
+          displayUnit: displayFor(metric).display_unit as ConfiguredCardRow["displayUnit"],
           // get_closing_report_payload already divides NewBEST by 1.1.
           // Source metadata prevents a second VAT deduction.
-          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          vatExcluded: metric.unit === "amount" && displayFor(metric).vat_excluded === true,
           sourceVatExcluded: legacyRow.path.startsWith("newbest."),
         });
         usedLegacyRows.add(legacyRow);
@@ -284,12 +301,12 @@ export async function configureClosingCard<P extends PayloadShape>(
           label: metric.name,
           metricId: metric.id,
           displayOrder: metric.display_order ?? undefined,
-          displayUnit: metric.display_unit,
+          displayUnit: displayFor(metric).display_unit as ConfiguredCardRow["displayUnit"],
           path: `configured.${metric.id}`,
           unit: metric.unit === "amount" ? "amount" : metric.unit === "percent" ? "percent" : "count",
           emphasize: metric.aggregation_type === "rate",
           emphasizeKind: metric.aggregation_type === "rate" ? "rate" : undefined,
-          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          vatExcluded: metric.unit === "amount" && displayFor(metric).vat_excluded === true,
           sourceVatExcluded: false,
         });
       }
