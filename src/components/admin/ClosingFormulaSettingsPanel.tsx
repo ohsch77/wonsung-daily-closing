@@ -98,15 +98,21 @@ export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, 
     return () => { cancelled = true; };
   }, [expanded, reload]);
 
+  const calculatedKey = (name: string) => {
+    const key = name.replace(/[\s\-_()\[\]\/]/g,"").toLowerCase();
+    if ((categoryCode==="CONSULTING_MANAGEMENT" || categoryCode==="LEAD_MANAGEMENT") && (key==="성공률" || key==="성공율")) return "성공률";
+    if (categoryCode==="GENERAL_SALES" && (key==="총판합계" || key==="합계")) return "합계";
+    return key;
+  };
   const available = metrics.filter((metric) => metric.is_active && metric.category_id === selectedCategoryId && !(
     categoryCode==="PAYMENT_MANAGEMENT" && metric.code==="CUSTOM_METRIC_EE8CE2A2AD384D91AA26297059EE1CDF"
   ));
   const defaults = DEFAULT_CALCULATIONS[categoryCode] ?? [];
   const configuredRows = formulas.filter((row) => row.category_id===categoryId);
   function editByName(name: string) {
-    const current = configuredRows.find((row) => row.name.trim().toLowerCase()===name.trim().toLowerCase());
+    const current = configuredRows.find((row) => calculatedKey(row.name)===calculatedKey(name));
     if (current) { startEdit(current); setEditing(true); return; }
-    const preset = defaults.find((item) => item.title===name);
+    const preset = defaults.find((item) => calculatedKey(item.title)===calculatedKey(name));
     reset();
     setSelectedCategoryId(categoryId);
     setLabel(name);
@@ -238,7 +244,7 @@ export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, 
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-[11px]">
           <tbody>
-            {defaults.filter((item) => !configuredRows.some((row) => row.name===item.title)).map((item) => (
+            {defaults.filter((item) => !configuredRows.some((row) => calculatedKey(row.name)===calculatedKey(item.title))).map((item) => (
               <tr key={item.title} className="border-t">
                 <td className="py-2 font-bold">{item.title}</td>
                 <td className="text-[#777C84]">기존 자동계산 · {item.sourceCodes.length}개 원본</td>
