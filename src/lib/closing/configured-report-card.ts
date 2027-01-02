@@ -347,11 +347,18 @@ export async function configureClosingCard<P extends PayloadShape>(
     };
     if (processedGroups.has(rule.rule_group_id)) continue;
     processedGroups.add(rule.rule_group_id);
-    if (!rule.is_active) continue;
     const category = activeCategories.find((candidate) => candidate.id === rule.category_id);
     if (!category) continue;
     const section = sections.find((candidate) => candidate.section === category.name);
     if (!section) continue;
+    if (!rule.is_active) {
+      // Deactivation hides the configured formula, including a former legacy total.
+      const previousIndex = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
+      if (previousIndex >= 0 && section.rows[previousIndex].emphasizeKind === "total") {
+        section.rows.splice(previousIndex, 1);
+      }
+      continue;
+    }
     if (!Array.isArray(rule.terms) || rule.terms.length < 2) {
       throw new Error(`계산식의 원본 항목이 올바르지 않습니다: ${rule.name}`);
     }
@@ -378,6 +385,9 @@ export async function configureClosingCard<P extends PayloadShape>(
     };
     const existing = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
     if (existing >= 0) {
+      if (section.rows[existing].formula) {
+        throw new Error(`같은 이름의 계산행이 중복되었습니다: ${rule.name}`);
+      }
       if (section.rows[existing].emphasizeKind !== "total") {
         throw new Error(`계산행 이름이 기존 입력 항목과 중복됩니다: ${rule.name}`);
       }
