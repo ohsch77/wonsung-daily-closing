@@ -43,6 +43,18 @@ FOR EACH ROW EXECUTE FUNCTION public.record_metric_display_version();
 COMMIT;
 
 -- Prevent duplicate calculation names and accidental input-row replacement.
+
+-- Canonical identifiers for calculated totals; source row names remain untouched.
+CREATE OR REPLACE FUNCTION public.closing_formula_name_key(p_category_code text,p_name text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path=public,pg_temp AS $name$
+ SELECT CASE
+   WHEN p_category_code IN ('CONSULTING_MANAGEMENT','LEAD_MANAGEMENT')
+     AND lower(regexp_replace(p_name,'[[:space:]_-]','','g')) IN ('성공율','성공률') THEN '성공률'
+   WHEN p_category_code='GENERAL_SALES'
+     AND lower(regexp_replace(p_name,'[[:space:]_-]','','g')) IN ('합계','총판합계') THEN '합계'
+   ELSE lower(regexp_replace(p_name,'[[:space:]_-]','','g'))
+ END
+$name$;
 CREATE OR REPLACE FUNCTION public.admin_save_closing_formula(p_rule_group_id uuid, p_category_id uuid, p_name text, p_result_unit text, p_display_unit text, p_vat_excluded boolean, p_emphasize boolean, p_is_active boolean, p_display_order integer, p_terms jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -56,8 +68,10 @@ DECLARE
   v_seen uuid[]:=ARRAY[]::uuid[]; v_index integer:=0;
   v_a integer:=0; v_c integer:=0; v_na integer; v_nc integer;
   v_row_id uuid;
+  v_category_code text;
 BEGIN
   PERFORM public.assert_active_admin();
+  SELECT code INTO v_category_code FROM public.metric_categories WHERE id=p_category_id;
   IF NOT EXISTS(SELECT 1 FROM public.metric_categories WHERE id=p_category_id AND is_active)
     THEN RAISE EXCEPTION '활성 분류를 선택해주세요.'; END IF;
   IF p_rule_group_id IS NOT NULL AND EXISTS(
@@ -68,12 +82,12 @@ BEGIN
   -- instead of creating a second row that could override a historical calculated total.
   IF p_rule_group_id IS NULL THEN
     SELECT f.rule_group_id INTO v_group FROM public.closing_formula_versions f
-    WHERE f.category_id=p_category_id AND lower(trim(f.name))=lower(trim(p_name))
+    WHERE f.category_id=p_category_id AND public.closing_formula_name_key(v_category_code,f.name)=public.closing_formula_name_key(v_category_code,p_name)
     ORDER BY f.effective_from DESC LIMIT 1;
     v_group:=coalesce(v_group,gen_random_uuid());
   ELSIF EXISTS (
     SELECT 1 FROM public.closing_formula_versions f
-    WHERE f.category_id=p_category_id AND lower(trim(f.name))=lower(trim(p_name))
+    WHERE f.category_id=p_category_id AND public.closing_formula_name_key(v_category_code,f.name)=public.closing_formula_name_key(v_category_code,p_name)
       AND f.rule_group_id<>v_group
   ) THEN RAISE EXCEPTION '같은 분류에 동일한 제목의 계산행이 이미 있습니다.'; END IF;
   -- Only legacy calculated rows can be replaced. Never shadow ordinary input metrics.
