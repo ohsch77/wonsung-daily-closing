@@ -82,6 +82,14 @@ function keyOf(text: string): string {
   return text.replace(/[\s\-_()\[\]\/]/g, "").toLowerCase();
 }
 
+function calculatedLabelKey(categoryCode: string | null | undefined, label: string): string {
+  const key = keyOf(label);
+  if ((categoryCode === "CONSULTING_MANAGEMENT" || categoryCode === "LEAD_MANAGEMENT")
+    && (key === "성공율" || key === "성공률")) return "성공률";
+  if (categoryCode === "GENERAL_SALES" && (key === "합계" || key === "총판합계")) return "합계";
+  return key;
+}
+
 function categoryAliases(section: string): string[] {
   const key = keyOf(section);
   const synonyms: Record<string, string[]> = {
@@ -370,8 +378,10 @@ export async function configureClosingCard<P extends PayloadShape>(
     if (!section) continue;
     if (!rule.is_active) {
       // Deactivation hides the configured formula, including a former legacy total.
-      const previousIndex = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
-      if (previousIndex >= 0 && section.rows[previousIndex].emphasizeKind === "total") {
+      const previousIndex = section.rows.findIndex((item) =>
+        calculatedLabelKey(category.code,item.label) === calculatedLabelKey(category.code,rule.name));
+      if (previousIndex >= 0 &&
+        (section.rows[previousIndex].emphasizeKind === "total" || section.rows[previousIndex].emphasizeKind === "rate")) {
         section.rows.splice(previousIndex, 1);
       }
       continue;
@@ -400,7 +410,8 @@ export async function configureClosingCard<P extends PayloadShape>(
       vatExcluded: rule.result_unit === "amount" && rule.vat_excluded,
       formula: sourceTerms,
     };
-    const existing = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
+    const existing = section.rows.findIndex((item) =>
+      calculatedLabelKey(category.code,item.label) === calculatedLabelKey(category.code,rule.name));
     if (existing >= 0) {
       if (section.rows[existing].formula) {
         throw new Error(`같은 이름의 계산행이 중복되었습니다: ${rule.name}`);
