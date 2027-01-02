@@ -76,7 +76,7 @@ function categoryAliases(section: string): string[] {
   const key = keyOf(section);
   const synonyms: Record<string, string[]> = {
     판매: ["총판금액"],
-    구독실적: ["구독총판"],
+    구독실적: ["구독총판", "구독총판금액"],
     교원실적: ["구독교원"],
     추적관리: ["가망객관리"],
     후기관리: ["후기관리"],
