@@ -59,6 +59,7 @@ export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, 
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [pendingName, setPendingName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState(categoryId);
@@ -126,14 +127,15 @@ export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, 
   }
   useEffect(() => {
     if (editRequest?.categoryId!==categoryId) return;
+    setPendingName(editRequest.name);
     setExpanded(true);
   }, [editRequest, categoryId]);
   useEffect(() => {
-    if (!expanded || editRequest?.categoryId!==categoryId || !metrics.length) return;
-    editByName(editRequest.name);
-    // A new user click is identified by editRequest.token.
+    if (!expanded || !pendingName || !metrics.length) return;
+    editByName(pendingName);
+    setPendingName(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editRequest?.token, expanded, metrics.length]);
+  }, [expanded, pendingName, metrics.length]);
 
   function startEdit(row: Formula) {
     setRuleGroupId(row.rule_group_id);
@@ -241,7 +243,7 @@ export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, 
                 <td className="py-2 font-bold">{item.title}</td>
                 <td className="text-[#777C84]">기존 자동계산 · {item.sourceCodes.length}개 원본</td>
                 <td className="text-right"><button className="rounded-md border px-3 py-1.5" type="button"
-                  onClick={() => {setExpanded(true); if(metrics.length) editByName(item.title); else setMessage("설정 조회 후 계산식을 열어주세요.");}}>계산식 조회·수정</button></td>
+                  onClick={() => {setExpanded(true); setPendingName(item.title);}}>계산식 조회·수정</button></td>
               </tr>
             ))}
             {configuredRows.map((row) => (
