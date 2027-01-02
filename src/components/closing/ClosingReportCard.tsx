@@ -173,17 +173,17 @@ const REPORT_SECTIONS: ReportSection[] = [
       {
         label: "구독판매",
         path: "subscription.general.sales",
-        unit: "count",
+        unit: "amount",
       },
       {
         label: "구독취소",
         path: "subscription.general.cancel",
-        unit: "count",
+        unit: "amount",
       },
       {
         label: "구독합계",
         path: "subscription.general.total",
-        unit: "count",
+        unit: "amount",
         emphasize: true,
         emphasizeKind: "total",
       },
