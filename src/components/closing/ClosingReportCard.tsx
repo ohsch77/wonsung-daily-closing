@@ -125,6 +125,13 @@ type ReportRow = {
   label: string;
   path: string;
   unit: UnitType;
+  displayUnit?: "won" | "kk" | "count" | "piece" | "percent" | null;
+  formula?: Array<{
+    path: string;
+    unit: UnitType;
+    op: "+" | "-" | "*" | "/";
+    sourceVatExcluded?: boolean;
+  }>;
   emphasize?: boolean;
   emphasizeKind?: "total" | "rate";
   dividerBefore?: boolean;
@@ -392,13 +399,16 @@ function getPair(
 
 function formatValue(
   value: number,
-  unit: UnitType
+  row: ReportRow
 ) {
   if (value === 0) {
     return "";
   }
-
-  if (unit === "percent") {
+  const unit = row.unit;
+  if (row.displayUnit === "won") {
+    return value.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
+  }
+  if (unit === "percent" || row.displayUnit === "percent") {
     return `${value.toLocaleString(
       "ko-KR",
       {
@@ -424,13 +434,11 @@ function formatValue(
     );
   }
 
-  return value.toLocaleString(
+  const count = value.toLocaleString(
     "ko-KR",
-    {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 1,
-    }
+    { minimumFractionDigits: 0, maximumFractionDigits: 1 }
   );
+  return row.displayUnit === "piece" ? `${count}개` : row.displayUnit === "count" ? `${count}건` : count;
 }
 
 
@@ -465,6 +473,31 @@ function amountTotalComponents(row: ReportRow, section: ReportSection): ReportRo
 }
 
 function getDisplayPair(source: unknown, row: ReportRow, section: ReportSection): ValuePair {
+  // Formula rows operate on raw source values and normalize each monetary
+  // operand once to the target VAT basis. The shared RPC payload is immutable.
+  if (row.formula?.length) {
+    const calculate = (period: "daily" | "mtd"): number => {
+      let accumulator = 0;
+      row.formula!.forEach((term, index) => {
+        const raw = getPair(source, term.path)[period];
+        const operand = term.unit === "amount"
+          ? reportAmount(raw, {
+              label: row.label, path: term.path, unit: "amount",
+              vatExcluded: row.vatExcluded,
+              sourceVatExcluded: term.sourceVatExcluded,
+            })
+          : term.unit === "percent" ? raw / 100 : raw;
+        if (index === 0) accumulator = operand;
+        else if (term.op === "+") accumulator += operand;
+        else if (term.op === "-") accumulator -= operand;
+        else if (term.op === "*") accumulator *= operand;
+        else accumulator = operand === 0 ? 0 : accumulator / operand;
+      });
+      const result = row.unit === "percent" ? accumulator * 100 : accumulator;
+      return Number.isFinite(result) ? result : 0;
+    };
+    return { daily: calculate("daily"), mtd: calculate("mtd") };
+  }
   const components = amountTotalComponents(row, section);
   if (!components) {
     const original = getPair(source, row.path);
@@ -708,7 +741,7 @@ function drawReportCanvas(
     const values = [pair.daily, pair.mtd];
     const halfHeight = rowHeight / 2;
     values.forEach((value, index) => {
-      const displayed = formatValue(value, row.unit);
+      const displayed = formatValue(value, row);
       // Existing rule: a zero value remains a blank cell.
       if (!displayed) return;
 

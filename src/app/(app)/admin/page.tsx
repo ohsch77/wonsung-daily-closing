@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import DailyMetricSettingsPanel from "@/components/admin/DailyMetricSettingsPanel";
+import ClosingFormulaSettingsPanel from "@/components/admin/ClosingFormulaSettingsPanel";
 import ManagerSettingsPanel from "@/components/admin/ManagerSettingsPanel";
 import ExpenseCategorySettingsPanel from "@/components/admin/ExpenseCategorySettingsPanel";
 import StoreCalendarSettingsPanel from "@/components/admin/StoreCalendarSettingsPanel";
@@ -653,6 +654,8 @@ export default async function AdminPage() {
           }
         />
       </div>
+
+      <ClosingFormulaSettingsPanel />
 
       <div id="expense-category-settings">
   <ExpenseCategorySettingsPanel

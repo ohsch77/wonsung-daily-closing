@@ -14,6 +14,15 @@ export type ConfiguredCardRow = {
   label: string;
   path: string;
   unit: "amount" | "count" | "percent";
+  metricId?: string;
+  displayOrder?: number;
+  displayUnit?: "won" | "kk" | "count" | "piece" | "percent" | null;
+  formula?: Array<{
+    path: string;
+    unit: "amount" | "count" | "percent";
+    op: "+" | "-" | "*" | "/";
+    sourceVatExcluded?: boolean;
+  }>;
   emphasize?: boolean;
   emphasizeKind?: "total" | "rate";
   dividerBefore?: boolean;
@@ -46,6 +55,7 @@ type MetricRow = {
   denominator_metric_id?: string | null;
   unit?: string | null;
   vat_excluded?: boolean | null;
+  display_unit?: "won" | "kk" | "count" | "piece" | "percent" | null;
 };
 
 type ReportRow = {
@@ -259,6 +269,9 @@ export async function configureClosingCard<P extends PayloadShape>(
         rows.push({
           ...legacyRow,
           label: metric.name,
+          metricId: metric.id,
+          displayOrder: metric.display_order ?? undefined,
+          displayUnit: metric.display_unit,
           // get_closing_report_payload already divides NewBEST by 1.1.
           // Source metadata prevents a second VAT deduction.
           vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
@@ -269,6 +282,9 @@ export async function configureClosingCard<P extends PayloadShape>(
         customMetricIds.add(metric.id);
         rows.push({
           label: metric.name,
+          metricId: metric.id,
+          displayOrder: metric.display_order ?? undefined,
+          displayUnit: metric.display_unit,
           path: `configured.${metric.id}`,
           unit: metric.unit === "amount" ? "amount" : metric.unit === "percent" ? "percent" : "count",
           emphasize: metric.aggregation_type === "rate",
@@ -312,6 +328,77 @@ export async function configureClosingCard<P extends PayloadShape>(
     }
 
     if (rows.length) sections.push({ section: category.name, rows });
+  }
+
+  // Versioned configurable calculated rows. Existing fixed totals remain untouched
+  // unless an explicitly configured formula replaces a named calculated row.
+  const formulaResult = await supabase.from("closing_formula_versions")
+    .select("*").lte("effective_from", payload.report_date)
+    .order("effective_from", { ascending: false }).order("created_at", { ascending: false });
+  if (formulaResult.error) throw formulaResult.error;
+  const processedGroups = new Set<string>();
+  for (const source of formulaResult.data ?? []) {
+    const rule = source as {
+      rule_group_id: string; category_id: string; name: string;
+      result_unit: "amount" | "count" | "percent";
+      display_unit: "won" | "kk" | "count" | "piece" | "percent";
+      vat_excluded: boolean; emphasize: boolean; is_active: boolean;
+      display_order: number; terms: Array<{ metricId: string; op: "+" | "-" | "*" | "/" }>;
+    };
+    if (processedGroups.has(rule.rule_group_id)) continue;
+    processedGroups.add(rule.rule_group_id);
+    const category = activeCategories.find((candidate) => candidate.id === rule.category_id);
+    if (!category) continue;
+    const section = sections.find((candidate) => candidate.section === category.name);
+    if (!section) continue;
+    if (!rule.is_active) {
+      // Deactivation hides the configured formula, including a former legacy total.
+      const previousIndex = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
+      if (previousIndex >= 0 && section.rows[previousIndex].emphasizeKind === "total") {
+        section.rows.splice(previousIndex, 1);
+      }
+      continue;
+    }
+    if (!Array.isArray(rule.terms) || rule.terms.length < 2) {
+      throw new Error(`계산식의 원본 항목이 올바르지 않습니다: ${rule.name}`);
+    }
+    const sourceTerms = rule.terms.map((term) => {
+      const item = section.rows.find((candidate) => candidate.metricId === term.metricId);
+      if (!item) {
+        throw new Error(`계산식 원본이 현재 보고서에 없습니다: ${rule.name}`);
+      }
+      return {
+        path: item.path, unit: item.unit, op: term.op,
+        sourceVatExcluded: item.sourceVatExcluded,
+      };
+    });
+    const computed: ConfiguredCardRow = {
+      label: rule.name,
+      path: `closing_formula.${rule.rule_group_id}`,
+      unit: rule.result_unit,
+      displayUnit: rule.display_unit,
+      displayOrder: rule.display_order,
+      emphasize: rule.emphasize,
+      emphasizeKind: rule.emphasize ? "total" : undefined,
+      vatExcluded: rule.result_unit === "amount" && rule.vat_excluded,
+      formula: sourceTerms,
+    };
+    const existing = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
+    if (existing >= 0) {
+      if (section.rows[existing].formula) {
+        throw new Error(`같은 이름의 계산행이 중복되었습니다: ${rule.name}`);
+      }
+      if (section.rows[existing].emphasizeKind !== "total") {
+        throw new Error(`계산행 이름이 기존 입력 항목과 중복됩니다: ${rule.name}`);
+      }
+      section.rows[existing] = computed;
+    } else {
+      const targetIndex = section.rows.findIndex((item) =>
+        item.displayOrder != null && item.displayOrder > rule.display_order
+      );
+      if (targetIndex < 0) section.rows.push(computed);
+      else section.rows.splice(targetIndex, 0, computed);
+    }
   }
 
   // 보고카드의 표시 분류는 설정에서 사용중인 분류만 사용합니다.
