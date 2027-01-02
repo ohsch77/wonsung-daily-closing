@@ -26,6 +26,7 @@ import {
 import {
   createClient,
 } from "@/lib/supabase/client";
+import ClosingFormulaSettingsPanel from "@/components/admin/ClosingFormulaSettingsPanel";
 
 
 export type DailyMetricAggregationType =
@@ -58,6 +59,7 @@ export type DailyMetricSettingsRow = {
     | -1
     | 1;
   vatExcluded: boolean;
+  displayUnit?: "won" | "kk" | "count" | "piece" | "percent" | null;
   aggregationType:
     DailyMetricAggregationType;
   numeratorMetricId:
@@ -225,6 +227,7 @@ function sameMetric(
     a.name === b.name &&
     a.unit === b.unit &&
     a.vatExcluded === b.vatExcluded &&
+    (a.displayUnit ?? null) === (b.displayUnit ?? null) &&
     a.effectSign ===
       b.effectSign &&
     a.aggregationType ===
@@ -415,6 +418,7 @@ function normalizeMetric(
       ),
     unit,
     vatExcluded: unit === "amount" && (row.vat_excluded === true || (row.vat_excluded == null && fallback.vatExcluded === true)),
+    displayUnit: fallback.displayUnit ?? null,
     effectSign:
       effect < 0
         ? -1
@@ -684,6 +688,36 @@ export default function DailyMetricSettingsPanel({
     useState<Message | null>(
       null
     );
+
+  const [formulaEditRequest, setFormulaEditRequest] = useState<{categoryId:string;name:string;token:number}|null>(null);
+  const [displayUnitDrafts, setDisplayUnitDrafts] = useState<Record<string,string>>({});
+  const [displaySavingId, setDisplaySavingId] = useState<string | null>(null);
+  const [displayMessage, setDisplayMessage] = useState<Record<string,string>>({});
+
+  async function saveDisplayUnit(metric: DailyMetricSettingsRow) {
+    if (displaySavingId) return;
+    const candidate=displayUnitDrafts[metric.id] ?? metric.displayUnit ?? "";
+    const allowed = metric.unit==="amount" ? ["won","kk"] : metric.unit==="count" ? ["count","piece"] : ["percent"];
+    if (candidate && !allowed.includes(candidate)) return;
+    const saved=metricSavedMap.get(metric.id);
+    if (!saved) return;
+    if (!window.confirm("표시 단위는 과거 마감보고 표시에도 반영될 수 있습니다. 기존 금액·계산식은 변경하지 않습니다. 저장하시겠습니까?")) return;
+    setDisplaySavingId(metric.id);
+    try {
+      const { error }=await supabase.rpc("admin_update_metric_display_settings",{
+        p_metric_id:metric.id,p_display_unit:candidate||null,
+        p_vat_excluded:saved.vatExcluded,
+      });
+      if(error) throw error;
+      const nextUnit=(candidate||null) as DailyMetricSettingsRow["displayUnit"];
+      setMetrics(current=>current.map(item=>item.id===metric.id?{...item,displayUnit:nextUnit}:item));
+      setSavedMetrics(current=>current.map(item=>item.id===metric.id?{...item,displayUnit:nextUnit}:item));
+      setDisplayUnitDrafts(current=>{const copy={...current};delete copy[metric.id];return copy;});
+      setDisplayMessage(current=>({...current,[metric.id]:"저장 완료"}));
+    } catch(err) {
+      setDisplayMessage(current=>({...current,[metric.id]:err instanceof Error?err.message:"저장 실패"}));
+    } finally {setDisplaySavingId(null);}
+  }
 
   const categorySavedMap =
     useMemo(
@@ -2928,7 +2962,7 @@ export default function DailyMetricSettingsPanel({
                               집계방식
                             </th>
                             <th className="w-[100px] px-2 py-2">
-                              단위
+                              단위 / 표시
                             </th>
                             <th className="w-[92px] px-2 py-2">VAT 제외</th>
                             <th className="w-[125px] px-2 py-2">
@@ -3095,6 +3129,27 @@ export default function DailyMetricSettingsPanel({
                                           </>
                                         )}
                                       </select>
+                                      <div className="mt-1 flex gap-1">
+                                        <select
+                                          aria-label={`${metric.name} 표시 단위`}
+                                          value={displayUnitDrafts[metric.id] ?? metric.displayUnit ?? ""}
+                                          onChange={event=>setDisplayUnitDrafts(current=>({...current,[metric.id]:event.target.value}))}
+                                          className="h-7 min-w-0 flex-1 rounded border border-[#DDE0E5] bg-white px-1 text-[10px]"
+                                        >
+                                          <option value="">기존</option>
+                                          {metric.unit==="amount" ? <>
+                                            <option value="kk">KK</option><option value="won">원</option>
+                                          </> : metric.unit==="count" ? <>
+                                            <option value="count">건</option><option value="piece">개</option>
+                                          </> : <option value="percent">%</option>}
+                                        </select>
+                                        <button type="button" title="표시 단위만 저장"
+                                          disabled={displaySavingId===metric.id || (displayUnitDrafts[metric.id]??metric.displayUnit??"")===(metric.displayUnit??"")}
+                                          onClick={()=>void saveDisplayUnit(metric)}
+                                          className="h-7 rounded border px-1 text-[9px] font-bold disabled:opacity-40"
+                                        >적용</button>
+                                      </div>
+                                      {displayMessage[metric.id] && <span className="text-[9px] text-[#777C84]">{displayMessage[metric.id]}</span>}
                                     </td>
 
                                     <td className="px-2 py-2">
@@ -3278,6 +3333,12 @@ export default function DailyMetricSettingsPanel({
 
                                     <td className="px-2 py-2">
                                       <div className="flex justify-end gap-2">
+                                        {category.code==="PAYMENT_MANAGEMENT" && metric.name==="결제합계" && (
+                                          <button type="button" className="rounded-[8px] border border-[#A50034] px-2 text-[9px] font-bold text-[#A50034]"
+                                            onClick={()=>setFormulaEditRequest(current=>({categoryId:category.id,name:metric.name,token:(current?.token??0)+1}))}>
+                                            계산식
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -3866,6 +3927,13 @@ export default function DailyMetricSettingsPanel({
                         </tbody>
                       </table>
                     </div>
+
+                    <ClosingFormulaSettingsPanel
+                      categoryId={category.id}
+                      categoryCode={category.code}
+                      categoryName={category.name}
+                      editRequest={formulaEditRequest?.categoryId===category.id?formulaEditRequest:null}
+                    />
 
                     {categoryMetrics.length ===
                       0 &&

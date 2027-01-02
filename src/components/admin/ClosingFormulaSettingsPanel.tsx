@@ -12,6 +12,7 @@ type Metric = {
   id: string;
   category_id: string;
   name: string;
+  code: string;
   unit: ResultUnit;
   vat_excluded: boolean;
   display_unit: DisplayUnit | null;
@@ -36,15 +37,32 @@ const displayOptions: Record<ResultUnit, Array<{ value: DisplayUnit; label: stri
   percent: [{ value: "percent", label: "%" }],
 };
 
-export default function ClosingFormulaSettingsPanel() {
+type EditRequest = { categoryId: string; name: string; token: number } | null;
+type Props = { categoryId: string; categoryCode: string; categoryName: string; editRequest?: EditRequest };
+
+const DEFAULT_CALCULATIONS: Record<string, Array<{
+  title: string; unit: ResultUnit; sourceCodes: string[]; operators: Operator[]; order: number;
+}>> = {
+  GENERAL_SALES: [{title:"합계",unit:"amount",sourceCodes:["STORE_SALES","OUTSIDE_SALES","SALES_CANCEL"],operators:["+","+","-"],order:40}],
+  SUBSCRIPTION: [{title:"구독합계",unit:"amount",sourceCodes:["SUBSCRIPTION_SALES","SUBSCRIPTION_CANCEL"],operators:["+","-"],order:30}],
+  PAYMENT_MANAGEMENT: [{title:"결제합계",unit:"amount",sourceCodes:["CASH_PAYMENT","CUSTOM_METRIC_3D45BC4B103A4683A799A6DA8C1E56DF","CUSTOM_METRIC_207ABA82455242E899CF8202D112661C"],operators:["+","+","-"],order:40}],
+  CONSULTING_MANAGEMENT: [{title:"성공률",unit:"percent",sourceCodes:["COUNSELING_SALES_COUNT","COUNSELING_COUNT"],operators:["+","/"],order:30}],
+  LEAD_MANAGEMENT: [{title:"성공률",unit:"percent",sourceCodes:["LEAD_SUCCESS","LEAD_IN"],operators:["+","/"],order:30}],
+  KYOWON: [{title:"교원합계",unit:"count",sourceCodes:["KYOWON_SALES","KYOWON_CANCEL"],operators:["+","-"],order:30}],
+  REVIEW_MANAGEMENT: [{title:"합계",unit:"count",sourceCodes:["REVIEW_WEDDING_CAFE","REVIEW_BLOG","REVIEW_NAVER","REVIEW_MOVEIN_CAFE","REVIEW_GROUP_CHAT"],operators:["+","+","+","+","+"],order:60}],
+};
+
+export default function ClosingFormulaSettingsPanel({ categoryId, categoryCode, categoryName, editRequest }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [categories, setCategories] = useState<Category[]>([]);
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [pendingName, setPendingName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [selectedCategoryId, setSelectedCategoryId] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState(categoryId);
   const [ruleGroupId, setRuleGroupId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [resultUnit, setResultUnit] = useState<ResultUnit>("amount");
@@ -57,9 +75,9 @@ export default function ClosingFormulaSettingsPanel() {
 
   const reload = useCallback(async () => {
     const [c, m, f] = await Promise.all([
-      supabase.from("metric_categories").select("id,name,is_active").order("display_order"),
-      supabase.from("metrics").select("id,category_id,name,unit,vat_excluded,display_unit,is_active").order("display_order"),
-      supabase.from("closing_formula_versions").select("*").order("effective_from", { ascending: false }),
+      supabase.from("metric_categories").select("id,name,is_active").eq("id",categoryId),
+      supabase.from("metrics").select("id,category_id,code,name,unit,vat_excluded,display_unit,is_active").eq("category_id",categoryId).order("display_order"),
+      supabase.from("closing_formula_versions").select("*").eq("category_id",categoryId).order("effective_from", { ascending: false }),
     ]);
     if (c.error || m.error || f.error) throw new Error(c.error?.message || m.error?.message || f.error?.message || "설정을 불러올 수 없습니다.");
     setCategories((c.data ?? []) as Category[]);
@@ -69,7 +87,7 @@ export default function ClosingFormulaSettingsPanel() {
       if (!latest.has(row.rule_group_id)) latest.set(row.rule_group_id, row);
     }
     setFormulas([...latest.values()].sort((a, b) => a.display_order - b.display_order));
-  }, [supabase]);
+  }, [supabase, categoryId]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -80,7 +98,50 @@ export default function ClosingFormulaSettingsPanel() {
     return () => { cancelled = true; };
   }, [expanded, reload]);
 
-  const available = metrics.filter((metric) => metric.is_active && metric.category_id === selectedCategoryId);
+  const calculatedKey = (name: string) => {
+    const key = name.replace(/[\s\-_()\[\]\/]/g,"").toLowerCase();
+    if ((categoryCode==="CONSULTING_MANAGEMENT" || categoryCode==="LEAD_MANAGEMENT") && (key==="성공률" || key==="성공율")) return "성공률";
+    if (categoryCode==="GENERAL_SALES" && (key==="총판합계" || key==="합계")) return "합계";
+    return key;
+  };
+  const available = metrics.filter((metric) => metric.is_active && metric.category_id === selectedCategoryId && !(
+    categoryCode==="PAYMENT_MANAGEMENT" && metric.code==="CUSTOM_METRIC_EE8CE2A2AD384D91AA26297059EE1CDF"
+  ));
+  const defaults = DEFAULT_CALCULATIONS[categoryCode] ?? [];
+  const configuredRows = formulas.filter((row) => row.category_id===categoryId);
+  function editByName(name: string) {
+    const current = configuredRows.find((row) => calculatedKey(row.name)===calculatedKey(name));
+    if (current) { startEdit(current); setEditing(true); return; }
+    const preset = defaults.find((item) => calculatedKey(item.title)===calculatedKey(name));
+    reset();
+    setSelectedCategoryId(categoryId);
+    setLabel(name);
+    if (preset) {
+      setResultUnit(preset.unit);
+      setDisplayUnit(displayOptions[preset.unit][0].value);
+      setVatExcluded(preset.unit==="amount" && categoryCode!=="PAYMENT_MANAGEMENT");
+      setDisplayOrder(preset.order);
+      const mapped = preset.sourceCodes.map((code,index) => ({
+        metricId: metrics.find((metric) => metric.code===code)?.id ?? "",
+        op: preset.operators[index],
+      }));
+      setTerms(mapped);
+      if (mapped.some((term) => !term.metricId)) setMessage("일부 계산 원본이 비활성화되었거나 존재하지 않습니다. 원본을 확인해주세요.");
+      else setMessage("기존 자동 계산식입니다. 저장하면 다음 날부터 사용자 설정 계산식으로 대체합니다.");
+    }
+    setEditing(true);
+  }
+  useEffect(() => {
+    if (editRequest?.categoryId!==categoryId) return;
+    setPendingName(editRequest.name);
+    setExpanded(true);
+  }, [editRequest, categoryId]);
+  useEffect(() => {
+    if (!expanded || !pendingName || !metrics.length) return;
+    editByName(pendingName);
+    setPendingName(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, pendingName, metrics.length]);
 
   function startEdit(row: Formula) {
     setRuleGroupId(row.rule_group_id);
@@ -93,7 +154,8 @@ export default function ClosingFormulaSettingsPanel() {
     setActive(row.is_active);
     setDisplayOrder(row.display_order);
     setTerms(row.terms);
-    setMessage("수정된 계산식은 다음 영업일이 아닌 다음 달력일 0시부터 적용됩니다. 과거 버전은 보존됩니다.");
+    setEditing(true);
+    setMessage("수정한 계산식은 다음 달력일 0시부터 적용되며 이전 버전은 보존됩니다.");
   }
 
   function reset() {
@@ -106,6 +168,7 @@ export default function ClosingFormulaSettingsPanel() {
     setActive(true);
     setDisplayOrder(1000);
     setTerms([{ metricId: "", op: "+" }, { metricId: "", op: "-" }]);
+    setSelectedCategoryId(categoryId);
   }
 
   async function saveFormula(overrideActive?: boolean) {
@@ -136,7 +199,7 @@ export default function ClosingFormulaSettingsPanel() {
       if (error) throw error;
       await reload();
       setMessage("저장됐습니다. 다음 날부터 적용되며 이전 날짜의 설정 이력은 보존됩니다.");
-      reset();
+      reset(); setEditing(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "계산식 저장에 실패했습니다.");
     } finally {
@@ -165,32 +228,54 @@ export default function ClosingFormulaSettingsPanel() {
   }
 
   return (
-    <section className="mt-6 overflow-hidden rounded-[18px] border border-[#E5E7EA] bg-white">
-      <button type="button" onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center justify-between px-5 py-4 text-left">
+    <section className="mt-3 rounded-[12px] border border-[#E5E7EA] bg-[#FCFCFD] px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-[15px] font-black text-[#292C31]">마감보고 계산행 · 표시 단위 설정</h3>
-          <p className="mt-1 text-[11px] text-[#777C84]">선택 항목 사칙연산 · VAT 포함/별도 · 원/KK/건/개/% · 계산행 강조</p>
+          <h4 className="text-[12px] font-black text-[#292C31]">{categoryName} · 계산항목</h4>
+          <p className="mt-1 text-[10px] text-[#777C84]">기존 합계·성공률과 신규 계산행은 이 분류에서만 관리합니다.</p>
         </div>
-        <span className="text-[11px] font-bold text-[#A50034]">{expanded ? "접기" : "설정 열기"}</span>
-      </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => {setExpanded(true); setEditing(true); reset();setMessage("");}}
+            className="rounded-lg border border-[#A50034] px-3 py-2 text-[10px] font-bold text-[#A50034]">+ 새 계산행</button>
+          <button type="button" onClick={() => setExpanded((value) => !value)}
+            className="rounded-lg border px-3 py-2 text-[10px] font-bold">{expanded ? "접기" : "기존 계산식 보기"}</button>
+        </div>
+      </div>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-[11px]">
+          <tbody>
+            {defaults.filter((item) => !configuredRows.some((row) => calculatedKey(row.name)===calculatedKey(item.title))).map((item) => (
+              <tr key={item.title} className="border-t">
+                <td className="py-2 font-bold">{item.title}</td>
+                <td className="text-[#777C84]">기존 자동계산 · {item.sourceCodes.length}개 원본</td>
+                <td className="text-right"><button className="rounded-md border px-3 py-1.5" type="button"
+                  onClick={() => {setExpanded(true); setPendingName(item.title);}}>계산식 조회·수정</button></td>
+              </tr>
+            ))}
+            {configuredRows.map((row) => (
+              <tr key={row.rule_group_id} className="border-t">
+                <td className="py-2 font-bold">{row.name}</td>
+                <td className="text-[#777C84]">{row.is_active ? "사용중" : "사용중지"} · {row.effective_from} 적용</td>
+                <td className="text-right"><button className="rounded-md border px-3 py-1.5" type="button"
+                  onClick={() => {setExpanded(true);startEdit(row);}}>계산식 조회·수정</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {expanded && (
-        <div className="space-y-6 border-t border-[#ECEEF1] px-5 py-5">
+        <div className="space-y-3 border-t border-[#ECEEF1] pt-3">
           <p className="text-[11px] leading-5 text-[#666D76]">
             기존 자동 집계 및 성공률 계산은 유지됩니다. 신규 계산행은 같은 분류의 활성 원본 항목만 선택합니다.
             계산식은 왼쪽부터 순서대로 평가하며, 같은 단위끼리의 합·차 또는 유효한 곱·나눗셈만 허용합니다.
             계산행은 다음 날부터 적용하여 이전 마감보고를 보존합니다.
           </p>
           {message && <p role="status" className="rounded-[9px] bg-[#F7F8FA] p-3 text-[11px] font-semibold text-[#A50034]">{message}</p>}
-          <div className="space-y-3 rounded-[12px] border border-[#E5E7EA] p-4">
-            <h4 className="text-[13px] font-black">새 계산행 등록 / 계산식 수정</h4>
+          {editing && <div className="space-y-3 rounded-[12px] border border-[#E5E7EA] bg-white p-4">
+            <h4 className="text-[13px] font-black">계산식 조회 / 수정</h4>
             <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
               <label className="text-[11px] font-bold">분류
-                <select value={selectedCategoryId} disabled={Boolean(ruleGroupId)} onChange={(e) => setSelectedCategoryId(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-lg border p-2">
-                  <option value="">선택</option>
-                  {categories.filter((row) => row.is_active).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-                </select>
+                <input readOnly className="mt-1 h-9 w-full rounded-lg border bg-[#F7F8FA] px-2" value={categoryName}/>
               </label>
               <label className="text-[11px] font-bold">계산행 제목
                 <input className="mt-1 h-9 w-full rounded-lg border px-2" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="예: 구독합계"/>
@@ -260,8 +345,8 @@ export default function ClosingFormulaSettingsPanel() {
               <button type="button" disabled={busy} onClick={() => void saveFormula()} className="rounded-lg bg-[#A50034] px-4 py-2 text-[11px] font-bold text-white">계산행 저장</button>
               <button type="button" disabled={busy} onClick={reset} className="rounded-lg border px-4 py-2 text-[11px] font-bold">초기화</button>
             </div>
-          </div>
-          {formulas.length > 0 && (
+          </div>}
+          {false && formulas.length > 0 && (
             <div className="space-y-2">
               <h4 className="text-[13px] font-black">저장된 계산행</h4>
               {formulas.map((row) => (
@@ -272,32 +357,6 @@ export default function ClosingFormulaSettingsPanel() {
               ))}
             </div>
           )}
-          <div className="space-y-2">
-            <h4 className="text-[13px] font-black">기존 항목의 단위 · VAT 설정</h4>
-            <p className="text-[11px] text-[#777C84]">단위와 VAT는 기존 항목의 보고서 표시에도 적용됩니다. 원본 및 확정 데이터는 변경하지 않습니다.</p>
-            <div className="max-h-80 space-y-2 overflow-y-auto">
-              {metrics.filter((m) => m.is_active).map((metric) => {
-                const options=displayOptions[metric.unit];
-                return (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2" key={metric.id}>
-                    <span className="min-w-[145px] flex-1 text-[11px] font-bold">{metric.name}</span>
-                    <select className="h-9 rounded-lg border px-2 text-[11px]" value={metric.display_unit || ""}
-                      onChange={(e) => setMetrics((current) => current.map((m) => m.id===metric.id ? {...m,display_unit:(e.target.value || null) as DisplayUnit | null} : m))}>
-                      <option value="">기존 표시 기준</option>
-                      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
-                    <select className="h-9 rounded-lg border px-2 text-[11px]" disabled={metric.unit!=="amount"}
-                      value={metric.vat_excluded ? "Y" : "N"}
-                      onChange={(e) => setMetrics((current) => current.map((m) => m.id===metric.id ? {...m,vat_excluded:e.target.value==="Y"} : m))}>
-                      <option value="N">VAT 포함</option><option value="Y">VAT 별도</option>
-                    </select>
-                    <button type="button" disabled={busy} onClick={() => void saveMetricDisplay(metric)}
-                      className="rounded-lg bg-[#F5F6F7] px-3 py-2 text-[11px] font-bold">저장</button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       )}
     </section>

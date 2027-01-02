@@ -7,7 +7,6 @@ import {
 } from "lucide-react";
 
 import DailyMetricSettingsPanel from "@/components/admin/DailyMetricSettingsPanel";
-import ClosingFormulaSettingsPanel from "@/components/admin/ClosingFormulaSettingsPanel";
 import ManagerSettingsPanel from "@/components/admin/ManagerSettingsPanel";
 import ExpenseCategorySettingsPanel from "@/components/admin/ExpenseCategorySettingsPanel";
 import StoreCalendarSettingsPanel from "@/components/admin/StoreCalendarSettingsPanel";
@@ -367,7 +366,7 @@ export default async function AdminPage() {
         )
       ),
       // VAT preference is a new additive column. Do not modify existing admin RPCs.
-      supabase.from("metrics").select("id,vat_excluded,is_manual_input"),
+      supabase.from("metrics").select("id,vat_excluded,is_manual_input,display_unit"),
     ]);
 
   if (
@@ -435,6 +434,7 @@ export default async function AdminPage() {
   const metrics = toMetricRows(payload.metrics).map((metric) => ({
     ...metric,
     vatExcluded: metric.unit === "amount" && vatByMetricId.get(metric.id) === true,
+    displayUnit: (metricVatResult.data ?? []).find((row)=>row.id===metric.id)?.display_unit as DailyMetricSettingsRow["displayUnit"] ?? null,
     isManualInput: metric.aggregationType !== "rate" && manualByMetricId.get(metric.id) !== false,
   }));
 
@@ -654,8 +654,6 @@ export default async function AdminPage() {
           }
         />
       </div>
-
-      <ClosingFormulaSettingsPanel />
 
       <div id="expense-category-settings">
   <ExpenseCategorySettingsPanel

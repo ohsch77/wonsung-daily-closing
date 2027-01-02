@@ -82,6 +82,14 @@ function keyOf(text: string): string {
   return text.replace(/[\s\-_()\[\]\/]/g, "").toLowerCase();
 }
 
+function calculatedLabelKey(categoryCode: string | null | undefined, label: string): string {
+  const key = keyOf(label);
+  if ((categoryCode === "CONSULTING_MANAGEMENT" || categoryCode === "LEAD_MANAGEMENT")
+    && (key === "성공율" || key === "성공률")) return "성공률";
+  if (categoryCode === "GENERAL_SALES" && (key === "합계" || key === "총판합계")) return "합계";
+  return key;
+}
+
 function categoryAliases(section: string): string[] {
   const key = keyOf(section);
   const synonyms: Record<string, string[]> = {
@@ -235,6 +243,23 @@ export async function configureClosingCard<P extends PayloadShape>(
     .filter((metric) => metric.is_active !== false && activeCategoryIds.has(metric.category_id))
     .sort(sortByConfiguredOrder);
 
+  // Resolve display settings as of report date, preserving finalized history.
+  const displayHistoryResult = await supabase.from("metric_display_versions")
+    .select("metric_id,effective_from,display_unit,vat_excluded")
+    .lte("effective_from",payload.report_date)
+    .order("effective_from",{ascending:false});
+  if(displayHistoryResult.error) throw displayHistoryResult.error;
+  const historyByMetric = new Map<string,{display_unit:string|null;vat_excluded:boolean}>();
+  for(const entry of displayHistoryResult.data ?? []){
+    if(!historyByMetric.has(entry.metric_id)) historyByMetric.set(entry.metric_id,{
+      display_unit:entry.display_unit,vat_excluded:entry.vat_excluded,
+    });
+  }
+  const displayFor = (metric: MetricRow) => historyByMetric.get(metric.id) ?? {
+    display_unit: metric.display_unit ?? null,
+    vat_excluded: metric.vat_excluded === true,
+  };
+
   if (!activeCategories.length || !activeMetrics.length) {
     throw new Error("설정에 사용중인 일실적 분류 또는 항목이 없습니다.");
   }
@@ -271,10 +296,10 @@ export async function configureClosingCard<P extends PayloadShape>(
           label: metric.name,
           metricId: metric.id,
           displayOrder: metric.display_order ?? undefined,
-          displayUnit: metric.display_unit,
+          displayUnit: displayFor(metric).display_unit as ConfiguredCardRow["displayUnit"],
           // get_closing_report_payload already divides NewBEST by 1.1.
           // Source metadata prevents a second VAT deduction.
-          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          vatExcluded: metric.unit === "amount" && displayFor(metric).vat_excluded === true,
           sourceVatExcluded: legacyRow.path.startsWith("newbest."),
         });
         usedLegacyRows.add(legacyRow);
@@ -284,12 +309,12 @@ export async function configureClosingCard<P extends PayloadShape>(
           label: metric.name,
           metricId: metric.id,
           displayOrder: metric.display_order ?? undefined,
-          displayUnit: metric.display_unit,
+          displayUnit: displayFor(metric).display_unit as ConfiguredCardRow["displayUnit"],
           path: `configured.${metric.id}`,
           unit: metric.unit === "amount" ? "amount" : metric.unit === "percent" ? "percent" : "count",
           emphasize: metric.aggregation_type === "rate",
           emphasizeKind: metric.aggregation_type === "rate" ? "rate" : undefined,
-          vatExcluded: metric.unit === "amount" && metric.vat_excluded === true,
+          vatExcluded: metric.unit === "amount" && displayFor(metric).vat_excluded === true,
           sourceVatExcluded: false,
         });
       }
@@ -353,8 +378,10 @@ export async function configureClosingCard<P extends PayloadShape>(
     if (!section) continue;
     if (!rule.is_active) {
       // Deactivation hides the configured formula, including a former legacy total.
-      const previousIndex = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
-      if (previousIndex >= 0 && section.rows[previousIndex].emphasizeKind === "total") {
+      const previousIndex = section.rows.findIndex((item) =>
+        calculatedLabelKey(category.code,item.label) === calculatedLabelKey(category.code,rule.name));
+      if (previousIndex >= 0 &&
+        (section.rows[previousIndex].emphasizeKind === "total" || section.rows[previousIndex].emphasizeKind === "rate")) {
         section.rows.splice(previousIndex, 1);
       }
       continue;
@@ -383,12 +410,13 @@ export async function configureClosingCard<P extends PayloadShape>(
       vatExcluded: rule.result_unit === "amount" && rule.vat_excluded,
       formula: sourceTerms,
     };
-    const existing = section.rows.findIndex((item) => keyOf(item.label) === keyOf(rule.name));
+    const existing = section.rows.findIndex((item) =>
+      calculatedLabelKey(category.code,item.label) === calculatedLabelKey(category.code,rule.name));
     if (existing >= 0) {
       if (section.rows[existing].formula) {
         throw new Error(`같은 이름의 계산행이 중복되었습니다: ${rule.name}`);
       }
-      if (section.rows[existing].emphasizeKind !== "total") {
+      if (section.rows[existing].emphasizeKind !== "total" && section.rows[existing].emphasizeKind !== "rate") {
         throw new Error(`계산행 이름이 기존 입력 항목과 중복됩니다: ${rule.name}`);
       }
       section.rows[existing] = computed;
